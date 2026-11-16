@@ -146,6 +146,18 @@
       const blocked = confirmationReason();
       if (blocked) return finish("needs_confirmation", blocked);
 
+      // Dianxiaomi can report success by changing the current-page action
+      // button without showing a toast. Keep observing that control after the
+      // click so the queue can finish this handoff and claim the next one.
+      const button = helperButton();
+      const buttonText = (button?.innerText || button?.textContent || "").replace(/\s+/g, " ").trim();
+      if (/采集成功/.test(buttonText) && !/失败/.test(buttonText)) {
+        return finish("succeeded", "店小秘助手显示该商品采集成功");
+      }
+      if (/重复采集/.test(buttonText)) {
+        return finish("succeeded", "店小秘助手标记该商品为重复采集，按已采集完成");
+      }
+
       const nodes = feedbackNodes();
       const fresh = nodes.filter((text) => !baseline.includes(text));
       const result = resultFromText(fresh.join("\n"));

@@ -296,7 +296,12 @@ def browser_collection_control_status(db: Session) -> dict:
         item.status in {"PENDING", "RUNNING", "NEEDS_VERIFICATION"}
         for item in run.items
     )
-    if run is not None and run.primary_worker_id:
+    reselect_on_resume = bool(
+        run
+        and run.status == "PAUSED"
+        and run.paused_reason == "manual_pause"
+    )
+    if run is not None and run.primary_worker_id and not reselect_on_resume:
         eligible_worker_online = _run_has_online_worker(db, run, now)
     else:
         eligible_worker_online = bool(selected and selected["online"])
@@ -776,7 +781,10 @@ def _prepare_run_worker_roles(
     helper_worker_ids: list[str] | None,
     now: datetime,
 ) -> tuple[str | None, list[BrowserCollectionWorker] | None]:
-    if run.primary_worker_id is None:
+    reselect_on_resume = (
+        run.status == "PAUSED" and run.paused_reason == "manual_pause"
+    )
+    if run.primary_worker_id is None or reselect_on_resume:
         if not selected_worker_id:
             raise ValueError("请先选择主采集电脑")
         primary = db.get(BrowserCollectionWorker, selected_worker_id)
@@ -784,9 +792,8 @@ def _prepare_run_worker_roles(
             run.dispatch_enabled = False
             db.commit()
             raise ValueError("所选主采集电脑当前离线，请先连接监控台")
-        return primary.worker_id, _validated_run_helpers(
-            db, primary.worker_id, helper_worker_ids
-        )
+        helper_ids = helper_worker_ids or []
+        return primary.worker_id, _validated_run_helpers(db, primary.worker_id, helper_ids)
 
     if helper_worker_ids is not None:
         requested_helpers = _validated_run_helpers(
@@ -819,13 +826,8 @@ def add_helpers_to_running_browser_collection_run(
     if run is None:
         raise ValueError("Browser collection run not found")
     running = run.status == "RUNNING" and run.dispatch_enabled
-    manually_paused = (
-        run.status == "PAUSED"
-        and not run.dispatch_enabled
-        and run.paused_reason == "manual_pause"
-    )
-    if run.phase == "COMPLETED" or not (running or manually_paused):
-        raise ValueError("只有正在采集或手动暂停的队列可以加入辅助电脑")
+    if run.phase == "COMPLETED" or not running:
+        raise ValueError("暂停时请在辅助采集电脑中选择后继续；采集中可直接加入辅助电脑")
     if _is_manually_cancelled(run):
         raise ValueError("已取消的队列不能加入辅助电脑")
     if not run.primary_worker_id:
@@ -1368,6 +1370,9 @@ def pause_run(db: Session, run: BrowserCollectionRun) -> BrowserCollectionRun:
     run.status = "PAUSED"
     run.paused_reason = "manual_pause"
     run.dispatch_enabled = False
+    # Role assignments belong to the previous dispatch segment. Existing item
+    # claims can still submit with their claim tokens, but won't authorize new claims.
+    run.helper_workers = []
     _refresh_counts(run)
     db.commit()
     db.refresh(run)

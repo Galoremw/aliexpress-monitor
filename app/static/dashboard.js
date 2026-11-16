@@ -394,7 +394,7 @@ function updateDianxiaomiQueue(status) {
     state.textContent = status.paused
       ? status.paused_reason === "awaiting_start"
         ? status.queued_count ? `已有 ${status.queued_count} 项待启动，等你选择开始`
-          : status.needs_confirmation_count ? `本轮已结束，有 ${status.needs_confirmation_count} 项待人工确认`
+          : status.needs_confirmation_count ? `本轮已结束，有 ${status.needs_confirmation_count} 项待处理`
           : "本轮店小秘采集已结束"
         : status.paused_reason === "needs_confirmation" ? "旧队列状态待恢复；请手动启动后续任务"
         : status.paused_reason === "selected_worker_offline" ? "指定电脑离线，队列已暂停；上线后可手动启动"
@@ -402,7 +402,7 @@ function updateDianxiaomiQueue(status) {
       : status.waiting_for_owner ? "等待上一台采集电脑的在途任务结束"
       : status.waiting_reason ? status.waiting_reason
       : activeRun && waitingForStart ? `本轮正在采集；另有 ${waitingForStart} 项待下一次启动`
-      : status.needs_confirmation_count ? "有商品待人工确认，队列继续处理后续商品"
+      : status.needs_confirmation_count ? "有商品待处理，队列继续处理后续商品"
       : status.stalled_count ? "任务响应超时，等待扩展恢复"
       : (status.processing_count || status.submitted_count) ? "店小秘队列正在处理"
       : activeRun ? "店小秘队列正在处理"
@@ -447,7 +447,7 @@ const dianxiaomiStatusLabels = {
   COLLECTING: "店小秘采集中",
   SUCCEEDED: "店小秘已完成",
   FAILED: "失败",
-  NEEDS_CONFIRMATION: "需人工确认",
+  NEEDS_CONFIRMATION: "待处理",
   CANCELED: "已取消",
 };
 
@@ -473,19 +473,19 @@ function isDianxiaomiIdentityReviewItem(item) {
 function dianxiaomiNextAction(item) {
   if (item.status === "NEEDS_CONFIRMATION") {
     if (isDianxiaomiProductPageMismatch(item)) {
-      return "请核对目标商品与实际打开的商品；确认后会记录此商品的 URL 并自动重排";
+      return "核对目标商品与实际打开的商品无误后，点击“确认无误”自动重新排队；不匹配可取消本条任务";
     }
     const message = String(item.error_message || "");
-    if (message.includes("协议")) return "请在店小秘页面勾选采集协议后点击“重新排队”";
-    if (message.includes("登录")) return "请在店小秘页面登录后点击“重新排队”";
-    return "请处理店小秘页面提示后点击“重新排队”";
+    if (message.includes("协议")) return "先在店小秘页面完成协议确认，再点“确认无误”重新排队；也可取消本条任务";
+    if (message.includes("登录")) return "先在店小秘页面登录，再点“确认无误”重新排队；也可取消本条任务";
+    return "确认商品链接无误后点“确认无误”自动重新排队；取消只影响本条任务";
   }
   if (item.status === "FAILED") return "请检查店小秘页面后点击“重新排队”";
   return "";
 }
 
 function renderDianxiaomiItem(item) {
-  const status = dianxiaomiStatusLabels[item.status] || item.status;
+  const status = item.status === "NEEDS_CONFIRMATION" ? "" : dianxiaomiStatusLabels[item.status] || item.status;
   const statusClass = item.status === "SUCCEEDED" ? "success" : ["FAILED", "NEEDS_CONFIRMATION"].includes(item.status) ? "error" : "";
   const productMismatchReview = item.status === "NEEDS_CONFIRMATION"
     && isDianxiaomiProductPageMismatch(item);
@@ -502,9 +502,9 @@ function renderDianxiaomiItem(item) {
   const actualPage = productMismatchReview && actualUrl
     ? `<span class="dianxiaomi-item-meta">实际打开页：ID ${escapeDianxiaomiHtml(actualId)} · <a href="${escapeDianxiaomiHtml(actualUrl)}" target="_blank" rel="noreferrer">查看实际商品</a></span>`
     : "";
-  const action = productMismatchReview
-    ? `<div class="dianxiaomi-identity-actions"><button class="link-button identity-confirm" type="button" data-dianxiaomi-action="identity-confirm" data-handoff-id="${item.id}" ${identityActionDisabled}>确认商品无误</button><button class="link-button identity-reject" type="button" data-dianxiaomi-action="identity-reject" data-handoff-id="${item.id}" ${identityActionDisabled}>错误</button></div>`
-    : ["NEEDS_CONFIRMATION", "FAILED"].includes(item.status)
+  const action = item.status === "NEEDS_CONFIRMATION"
+    ? `<div class="dianxiaomi-identity-actions"><button class="link-button identity-confirm" type="button" data-dianxiaomi-action="${productMismatchReview ? "identity-confirm" : "resume"}" data-handoff-id="${item.id}" ${identityActionDisabled}>确认无误</button><button class="link-button identity-reject" type="button" data-dianxiaomi-action="cancel" data-handoff-id="${item.id}" ${identityActionDisabled}>取消</button></div>`
+    : item.status === "FAILED"
     ? `<button class="link-button" type="button" data-dianxiaomi-action="resume" data-handoff-id="${item.id}">重新排队</button>`
     : ["QUEUED", "CLAIMED", "OPENED", "FILLED", "COLLECTING"].includes(item.status)
       ? `<button class="link-button danger" type="button" data-dianxiaomi-action="cancel" data-handoff-id="${item.id}">取消</button>`
@@ -518,7 +518,8 @@ function renderDianxiaomiItem(item) {
   const url = escapeDianxiaomiHtml(item.target_url);
   const error = item.error_message ? ` · ${escapeDianxiaomiHtml(item.error_message)}` : "";
   const nextAction = dianxiaomiNextAction(item);
-  return `<article class="dianxiaomi-item"><div class="dianxiaomi-item-main"><strong class="dianxiaomi-item-title">${label}</strong><span class="dianxiaomi-item-meta">${store} · <a href="${url}" target="_blank" rel="noreferrer">${url}</a></span><span class="dianxiaomi-item-meta">${escapeDianxiaomiHtml(formatDashboardDate(item.requested_at))}${error}</span>${actualPage}${nextAction ? `<span class="dianxiaomi-item-hint">${escapeDianxiaomiHtml(nextAction)}</span>` : ""}</div><div class="dianxiaomi-item-side">${identitySelection}${deleteAction}<span class="dianxiaomi-status ${statusClass}">${status}</span><span class="dianxiaomi-item-actions">${action}</span></div></article>`;
+  const statusMarkup = status ? `<span class="dianxiaomi-status ${statusClass}">${status}</span>` : "";
+  return `<article class="dianxiaomi-item"><div class="dianxiaomi-item-main"><strong class="dianxiaomi-item-title">${label}</strong><span class="dianxiaomi-item-meta">${store} · <a href="${url}" target="_blank" rel="noreferrer">${url}</a></span><span class="dianxiaomi-item-meta">${escapeDianxiaomiHtml(formatDashboardDate(item.requested_at))}${error}</span>${actualPage}${nextAction ? `<span class="dianxiaomi-item-hint">${escapeDianxiaomiHtml(nextAction)}</span>` : ""}</div><div class="dianxiaomi-item-side">${identitySelection}${deleteAction}${statusMarkup}<span class="dianxiaomi-item-actions">${action}</span></div></article>`;
 }
 
 function formatDashboardDate(value) { return value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "—"; }
@@ -610,7 +611,7 @@ document.querySelector("#dianxiaomi-identity-confirm-selected")?.addEventListene
       .join("；");
     const more = failures.length > 5 ? `；另有 ${failures.length - 5} 项失败` : "";
     dianxiaomiIdentityBatchResult = `批量结果：成功 ${confirmedCount} 项，失败 ${failures.length} 项。${details}${more}`;
-    notify(`批量确认结束：成功 ${confirmedCount} 项，失败 ${failures.length} 项；失败项仍待确认。`, true);
+    notify(`批量确认结束：成功 ${confirmedCount} 项，失败 ${failures.length} 项；失败项仍待处理。`, true);
   } else {
     dianxiaomiIdentityBatchResult = `批量结果：${confirmedCount} 项已确认并重新排队。`;
     notify(`已批量确认 ${confirmedCount} 项，URL 身份已记录并重新排队。`);
@@ -625,8 +626,8 @@ document.querySelector("#dianxiaomi-items")?.addEventListener("click", async (ev
   if (dianxiaomiIdentityBatchBusy && ["identity-confirm", "identity-reject"].includes(action)) return;
   if (action === "delete" && !dianxiaomiCanDeleteFailed) return;
   if (action === "delete" && !window.confirm("确定永久删除这条采集失败的店小秘任务吗？此操作不可恢复。")) return;
-  if (action === "identity-reject"
-    && !window.confirm("确认实际打开的商品与监控商品不一致吗？本条任务将取消，不影响其他队列任务。")) return;
+  if (action === "cancel"
+    && !window.confirm("确定取消这条店小秘任务吗？其他队列任务不受影响。")) return;
   button.disabled = true;
   try {
     if (action === "delete") {
@@ -1266,10 +1267,14 @@ function updateBrowserCollectionControl(control) {
   if (!selector || !start || !control) return;
 
   const selected = control.selected_worker;
+  const manuallyPausedRun = Boolean(
+    browserCollectionRun?.status === "PAUSED"
+      && browserCollectionRun?.paused_reason === "manual_pause",
+  );
   const pendingHelperIds = new Set(
     Array.from(helperSelector?.selectedOptions || []).map((option) => option.value),
   );
-  const rolesLocked = Boolean(browserCollectionRun?.primary_worker_id);
+  const rolesLocked = Boolean(browserCollectionRun?.primary_worker_id) && !manuallyPausedRun;
   selector.replaceChildren(new Option("请选择在线采集电脑", ""));
   for (const worker of control.workers || []) {
     const option = new Option(`${worker.display_label || worker.label} · ${worker.online ? "在线" : "离线"}`, worker.worker_id);
@@ -1296,7 +1301,7 @@ function updateBrowserCollectionControl(control) {
 
   if (selectedState) {
     selectedState.textContent = selected
-      ? `${rolesLocked ? "下轮主采集电脑" : "手动启动主采集电脑"}：${selected.display_label || selected.label} · ${selected.online ? "在线" : "离线"}`
+      ? `${manuallyPausedRun ? "恢复后主采集电脑" : rolesLocked ? "下轮主采集电脑" : "手动启动主采集电脑"}：${selected.display_label || selected.label} · ${selected.online ? "在线" : "离线"}`
       : "尚未选择主采集电脑";
   }
   renderBrowserRunLockedRoles();
@@ -1342,6 +1347,10 @@ function renderBrowserRunLockedRoles() {
   if (!roles) return;
   const primaryWorkerId = browserCollectionRun?.primary_worker_id || "";
   const helperWorkerIds = browserCollectionRun?.helper_worker_ids || [];
+  const manuallyPausedRun = Boolean(
+    browserCollectionRun?.status === "PAUSED"
+      && browserCollectionRun?.paused_reason === "manual_pause",
+  );
   roles.hidden = !primaryWorkerId;
   roles.dataset.primaryWorkerId = primaryWorkerId;
   const workers = browserCollectionControl?.workers || [];
@@ -1352,9 +1361,20 @@ function renderBrowserRunLockedRoles() {
   };
   const primaryLabel = document.querySelector("#browser-run-primary-label");
   const helperLabels = document.querySelector("#browser-run-helper-labels");
-  if (primaryLabel) primaryLabel.textContent = primaryWorkerId ? describe(primaryWorkerId) : "";
+  const helperSelector = document.querySelector("#browser-helper-collectors-select");
+  const captions = roles.querySelectorAll("strong");
+  if (captions[0]) captions[0].textContent = manuallyPausedRun ? "暂停前主机" : "本轮主机";
+  if (captions[1]) captions[1].textContent = manuallyPausedRun ? "恢复后辅助机" : "本轮辅助机";
+  if (primaryLabel) {
+    const selectedWorkerId = browserCollectionControl?.selected_worker?.worker_id || "";
+    primaryLabel.textContent = manuallyPausedRun
+      ? `${describe(primaryWorkerId)} → ${selectedWorkerId ? describe(selectedWorkerId) : "未选择"}`
+      : primaryWorkerId ? describe(primaryWorkerId) : "";
+  }
   if (helperLabels) helperLabels.textContent = primaryWorkerId
-    ? helperWorkerIds.map(describe).join("、") || "无"
+    ? manuallyPausedRun
+      ? Array.from(helperSelector?.selectedOptions || []).map((option) => describe(option.value)).join("、") || "不选则清除旧辅助机"
+      : helperWorkerIds.map(describe).join("、") || "无"
     : "尚未锁定";
 }
 
@@ -1366,9 +1386,7 @@ function renderBrowserRunAddHelperOptions(control = browserCollectionControl) {
 
   const run = browserCollectionRun;
   const active = Boolean(
-    run?.primary_worker_id
-      && ((run.dispatch_enabled && run.status === "RUNNING")
-        || (!run.dispatch_enabled && run.status === "PAUSED" && run.paused_reason === "manual_pause")),
+    run?.primary_worker_id && run.dispatch_enabled && run.status === "RUNNING",
   );
   controls.hidden = !active;
   if (!active) {
@@ -1439,7 +1457,13 @@ document.querySelector("#browser-collector-select")?.addEventListener("change", 
     });
     updateBrowserCollectionControl(control);
     await refreshBrowserCollection();
-    notify("已设置下轮主采集电脑；本轮已锁定的主辅角色不会改变。");
+    const manuallyPausedRun = Boolean(
+      browserCollectionRun?.status === "PAUSED"
+        && browserCollectionRun?.paused_reason === "manual_pause",
+    );
+    notify(manuallyPausedRun
+      ? `已设置恢复后主采集电脑：${control.selected_worker?.display_label || control.selected_worker?.label || "已选电脑"}；继续时会按此主机重新派发。`
+      : "已设置下轮主采集电脑；本轮已锁定的主辅角色不会改变。");
   } catch (error) {
     selector.value = currentWorkerId;
     notify(error.message, true);
@@ -1451,6 +1475,10 @@ document.querySelector("#browser-collector-select")?.addEventListener("change", 
 
 document.querySelector("#browser-run-add-helper-select")?.addEventListener("change", () => {
   renderBrowserRunAddHelperOptions();
+});
+
+document.querySelector("#browser-helper-collectors-select")?.addEventListener("change", () => {
+  renderBrowserRunLockedRoles();
 });
 
 document.querySelector("#browser-run-add-helper")?.addEventListener("click", async (event) => {
@@ -1485,7 +1513,12 @@ document.querySelector("#browser-run-start")?.addEventListener("click", async (e
   const button = event.currentTarget;
   button.disabled = true;
   try {
-    const rolesLocked = Boolean(browserCollectionRun?.primary_worker_id);
+    const reselectingAfterManualPause = Boolean(
+      browserCollectionRun?.status === "PAUSED"
+        && browserCollectionRun?.paused_reason === "manual_pause",
+    );
+    const rolesLocked = Boolean(browserCollectionRun?.primary_worker_id)
+      && !reselectingAfterManualPause;
     const helperSelector = document.querySelector("#browser-helper-collectors-select");
     const requestOptions = { method: "POST" };
     if (!rolesLocked) {
@@ -1502,7 +1535,15 @@ document.querySelector("#browser-run-start")?.addEventListener("click", async (e
     await refreshBrowserCollectionControl();
     if (run.dispatch_enabled) {
       window.dispatchEvent(new Event("aliexpress-monitor:browser-run-requested"));
-      notify(resuming ? "队列已恢复，本轮主采集电脑和辅助电脑可继续领取任务" : "采集已开始，本轮主采集电脑和已启用辅助电脑可领取任务");
+      if (reselectingAfterManualPause) {
+        const primary = browserCollectionControl?.selected_worker?.display_label
+          || browserCollectionControl?.selected_worker?.label
+          || "当前选择的电脑";
+        const helperCount = run.helper_worker_ids?.length || 0;
+        notify(`队列已恢复，主机已按当前选择重设为 ${primary}${helperCount ? `，并启用 ${helperCount} 台本轮辅助电脑` : ""}；旧电脑仅可提交已领取任务。`);
+      } else {
+        notify(resuming ? "队列已恢复，本轮主采集电脑和辅助电脑可继续领取任务" : "采集已开始，本轮主采集电脑和已启用辅助电脑可领取任务");
+      }
     } else {
       notify("队列仍未启动，请确认所选电脑在线并重试。", true);
     }

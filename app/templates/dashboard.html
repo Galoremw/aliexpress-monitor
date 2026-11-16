@@ -24,6 +24,7 @@
   <div class="section-nav-group" role="group" aria-label="店铺管理">
     <span class="section-nav-heading">店铺管理</span>
     <a href="#active-stores"><span>监控店铺</span></a>
+    <a href="#active-stores"><span>采集评论</span></a>
     <a href="#add-store"><span>添加监控店铺</span></a>
   </div>
   <div class="section-nav-group" role="group" aria-label="选品管理">
@@ -83,8 +84,8 @@
         </label>
       </div>
       <div class="browser-selection-guidance">
-        <p id="browser-selected-worker-state" class="browser-selected-worker-state" role="status" aria-live="polite">{% if browser_collection_control.selected_worker %}{% if browser_collection_run and browser_collection_run.primary_worker_id %}下轮主采集电脑：{% else %}手动启动主采集电脑：{% endif %}{{ browser_collection_control.selected_worker.display_label }} · {{ "在线" if browser_collection_control.selected_worker.online else "离线" }}{% else %}尚未选择主采集电脑{% endif %}</p>
-        <p class="browser-helper-hint">可多选辅助电脑；离线电脑上线后可领取任务。</p>
+        <p id="browser-selected-worker-state" class="browser-selected-worker-state" role="status" aria-live="polite">{% if browser_collection_control.selected_worker %}{% if browser_collection_run and browser_collection_run.status == 'PAUSED' and browser_collection_run.paused_reason == 'manual_pause' %}恢复后主采集电脑：{% elif browser_collection_run and browser_collection_run.primary_worker_id %}下轮主采集电脑：{% else %}手动启动主采集电脑：{% endif %}{{ browser_collection_control.selected_worker.display_label }} · {{ "在线" if browser_collection_control.selected_worker.online else "离线" }}{% else %}尚未选择主采集电脑{% endif %}</p>
+        <p class="browser-helper-hint">手动暂停后，继续时按当前主机和辅助机选择重新派发；不选辅助机则只使用主机。</p>
       </div>
       <div class="browser-computer-state-grid">
         <div id="browser-run-locked-roles" class="browser-run-locked-roles" data-primary-worker-id="{{ browser_collection_run.primary_worker_id if browser_collection_run else '' }}"{% if not browser_collection_run or not browser_collection_run.primary_worker_id %} hidden{% endif %}>
@@ -213,7 +214,7 @@
       <span><small>已提交</small><b data-dianxiaomi-value="submitted_count">0</b></span>
       <span><small>采集成功</small><b data-dianxiaomi-value="succeeded_count">0</b></span>
       <span><small>失败</small><b data-dianxiaomi-value="failed_count">0</b></span>
-      <span><small>待人工确认</small><b data-dianxiaomi-value="needs_confirmation_count">0</b></span>
+      <span><small>待处理</small><b data-dianxiaomi-value="needs_confirmation_count">0</b></span>
     </div>
     <div class="dianxiaomi-filter-grid" role="tablist" aria-label="按状态查看店小秘任务">
       <button class="dianxiaomi-filter active" type="button" role="tab" aria-selected="true" data-dianxiaomi-filter="queued"><small>待发送</small><b data-dianxiaomi-value="queued">0</b></button>
@@ -221,7 +222,7 @@
       <button class="dianxiaomi-filter" type="button" role="tab" aria-selected="false" data-dianxiaomi-filter="submitted"><small>已提交</small><b data-dianxiaomi-value="submitted">0</b></button>
       <button class="dianxiaomi-filter" type="button" role="tab" aria-selected="false" data-dianxiaomi-filter="succeeded"><small>已完成</small><b data-dianxiaomi-value="succeeded">0</b></button>
       <button class="dianxiaomi-filter" type="button" role="tab" aria-selected="false" data-dianxiaomi-filter="failed"><small>失败</small><b data-dianxiaomi-value="failed">0</b></button>
-      <button class="dianxiaomi-filter" type="button" role="tab" aria-selected="false" data-dianxiaomi-filter="needs_confirmation"><small>待人工确认</small><b data-dianxiaomi-value="needs_confirmation">0</b></button>
+      <button class="dianxiaomi-filter" type="button" role="tab" aria-selected="false" data-dianxiaomi-filter="needs_confirmation"><small>待处理</small><b data-dianxiaomi-value="needs_confirmation">0</b></button>
     </div>
     <div class="dianxiaomi-list-heading">
       <div class="dianxiaomi-list-heading-main">

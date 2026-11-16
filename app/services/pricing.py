@@ -1,7 +1,7 @@
 """Versioned pricing and independent packaging prediction."""
 
 import json
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
 
@@ -29,8 +29,16 @@ class PricingService:
 
     def quote(self, payload: PricingQuoteInput) -> dict[str, Any]:
         if payload.product_type is ProductType.PRINTED_3D:
-            return self._quote_printed_3d(payload)
-        return self._quote_ordinary(payload)
+            result = self._quote_printed_3d(payload)
+        else:
+            result = self._quote_ordinary(payload)
+        formula_price = result.get("formula_price")
+        if result.get("status") == "QUOTED" and formula_price is not None:
+            # This is the exact two-decimal supply price shown by the pricing table.
+            result["supply_price"] = formula_price.quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+        return result
 
     def _quote_ordinary(self, payload: PricingQuoteInput) -> dict[str, Any]:
         rule = self.ordinary_rule

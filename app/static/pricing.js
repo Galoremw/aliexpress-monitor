@@ -96,7 +96,7 @@
         quoteMessage.textContent = (result.missing || []).join("；") || "请补充核价所需信息。";
         return;
       }
-      field("formulaPrice").textContent = money(result.formula_price);
+      field("formulaPrice").textContent = money(result.supply_price ?? result.formula_price);
       renderProfit(field("formulaProfit"), result.formula_profit, result.formula_profit_sign);
       renderProfit(field("manualProfit"), result.manual_profit, result.manual_profit_sign);
       const packagingFee = Number(result.packaging_fee);

@@ -228,7 +228,19 @@ tr:last-child td { border-bottom: 0; }
 .empty { padding: 28px 14px; color: var(--muted); text-align: center; white-space: normal; }
 .link-button { border: 0; padding: 3px 6px; background: transparent; color: var(--accent-dark); font: inherit; font-weight: 650; cursor: pointer; }
 button.dianxiaomi-product.is-collected:disabled { opacity: 1; cursor: default; }
-.link-button.dianxiaomi-product.is-collected:disabled { color: var(--accent-strong); }
+.link-button.dianxiaomi-product.is-collected:disabled {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 1px solid #a8d5bb;
+  border-radius: 4px;
+  background: #e2f2e8;
+  color: #145c3a;
+  font-weight: 750;
+}
+.link-button.dianxiaomi-product.is-collected:disabled::before { content: "✓"; font-size: 13px; line-height: 1; }
 .link-button.danger, .button.danger { color: var(--danger); }
 .button.danger { border-color: #e4b9b4; }
 .row-actions { white-space: nowrap; }
@@ -360,8 +372,8 @@ button.dianxiaomi-product.is-collected:disabled { opacity: 1; cursor: default; }
   .dianxiaomi-run-actions { justify-content: flex-start; }
   .dianxiaomi-progress-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-@media (min-width: 1600px) and (max-width: 1783px) {
-  main { width: calc(100% - 344px); }
+@media (min-width: 1600px) {
+  main { width: min(1780px, calc(100% - 344px)); }
 }
 @media (max-width: 1599px) {
   .section-nav { position: sticky; top: 0; right: auto; display: flex; width: 100%; max-height: none; overflow-x: auto; overflow-y: hidden; gap: 3px; margin: -12px 0 18px; padding: 8px 0; border-bottom: 1px solid var(--line); background: var(--canvas); }

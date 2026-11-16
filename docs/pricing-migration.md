@@ -6,9 +6,9 @@
 
 产品定价表页面由 FastAPI/Jinja 提供。Docker Frontend 在 `127.0.0.1:3000` 通过 Nginx 反向代理到 Backend，因此在监控台登录后打开顶部导航的“产品定价表”即可使用；页面和浏览器不会填写或保存服务间 Token。
 
-Backend 的 `/api/pricing/*` 接口使用监控台登录会话。店小秘只访问 `/api/internal/pricing/*`，并通过现有私有 Docker 网络 `dianxiaomi-pricing-bridge` 中的 `http://monitor-pricing:8000` 连接 Backend。内部接口要求 `Authorization: Bearer <PRICING_SERVICE_TOKEN>`；未配置时返回服务不可用，错误响应和应用日志不会记录 Token。内部 API 只计算核价、纸箱预测及读取目录，不提供商品写回或发布接口。
+Backend 的 `/api/pricing/*` 接口使用监控台登录会话。店小秘只访问 `/api/internal/pricing/*`，并通过现有私有 Docker 网络 `dianxiaomi-pricing-bridge` 中的 `http://monitor-pricing:8000` 连接 Backend。内部接口要求 `Authorization: Bearer <PRICING_SERVICE_TOKEN>`；未配置时返回服务不可用，错误响应和应用日志不会记录 Token。内部 API 只计算核价、纸箱预测及读取目录，不提供商品写回或发布接口。店小秘从报价响应的 `supply_price` 读取与定价表一致的两位小数结果，不复制本地公式。
 
-为切换到真实服务前，在监控台与店小秘各自 `.env` 中设置相同的高熵随机 `PRICING_SERVICE_TOKEN`。不要将 Token 放入 URL、前端配置、命令行历史、截图、日志或 Git。`.env.example` 留空，不包含可用密钥。确认两个容器都加入 `dianxiaomi-pricing-bridge`，店小秘容器不能与其他工作节点共享浏览器会话。
+在监控台 `.env` 设置高熵随机 `PRICING_SERVICE_TOKEN`，并在店小秘 `.env` 的 `MONITOR_PRICING_SERVICE_TOKEN` 设置相同值；店小秘的 `MONITOR_PRICING_API_BASE_URL` 指向 `http://monitor-pricing:8000`。不要将 Token 放入 URL、前端配置、命令行历史、截图、日志或 Git。`.env.example` 留空，不包含可用密钥。确认监控台 Backend 与店小秘 `browser-worker` 都加入 `dianxiaomi-pricing-bridge`；定价专用变量与队列 handoff 的 `MONITOR_API_BASE_URL`、`DIANXIAOMI_SERVICE_TOKEN` 分离。
 
 配置变更前先备份两边 `.env` 和现有容器镜像/配置；只重建监控台 Backend 与 Frontend，不创建独立定价服务，也不清理 Docker volume。Compose 的 Postgres 数据卷必须继续使用原有项目数据。
 
@@ -18,7 +18,7 @@ Backend 的 `/api/pricing/*` 接口使用监控台登录会话。店小秘只访
 2. 备份监控台 PostgreSQL，再构建并更新 Backend/Frontend。Backend 启动时会运行 Alembic 新增定价表；迁移只建表，不删除旧列或旧表。不要运行 `docker compose down -v`。
 3. 将经过只读白名单导出的旧 JSON 保存在仓库外的受控目录。使用 `python scripts/import_pricing_data.py <外部JSON路径>` 导入；命令只输出规则与记录数量。核对版本数、记录数、每条记录引用的版本，以及草稿/已确认状态。
 4. 配置并验证监控台与店小秘的内部服务 Token 及私有网络，再更新店小秘容器。先用无写入报价和纸箱预测请求验证连通；浏览器不得直接携带服务 Token。
-5. 登录监控台，经 3000 端口检查产品定价表，再从店小秘的内部客户端检查相同规则返回值。只有通过后才按原计划让店小秘核价流程调用；本迁移不自动修改或发布商品。
+5. 登录监控台，经 3000 端口检查产品定价表，再从店小秘浏览器 MCP 检查同一规则返回值。`browser_set_sku_price_from_monitor` 仅在报价状态为 `QUOTED`、商品 ID 和 SKU 行均唯一匹配时填写该 SKU 的供货价；网络、认证、输入或规则版本错误时不写价格。该工具不保存或发布商品；商品仍须通过原流程单独保存到待发布。
 
 例如可先确认当前 Compose 服务名称（不会启动或重启服务）：
 
