@@ -1,4 +1,4 @@
-﻿"""ERP listing draft and inventory APIs."""
+"""ERP listing draft and inventory APIs."""
 
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation

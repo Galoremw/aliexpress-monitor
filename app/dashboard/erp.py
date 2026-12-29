@@ -1,4 +1,4 @@
-﻿"""ERP listing and inventory workbench pages."""
+"""ERP listing and inventory workbench pages."""
 
 from typing import Any
 from urllib.parse import urlsplit
