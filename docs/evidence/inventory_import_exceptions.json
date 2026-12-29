@@ -1,0 +1,1536 @@
+{
+  "schema_version": 1,
+  "purpose": "Dianxiaomi import exclusions requiring review",
+  "source_hashes": {
+    "single_catalog": {
+      "csv_file": "店小秘_单品SKU商品清单_2737款.csv",
+      "csv_sha256": "9332ca0d3f0429eaba71a448158cfffd58b0fe4947ebae02d500fbb2761943d6",
+      "xlsx_file": "店小秘_单品SKU商品清单_2737款.xlsx",
+      "xlsx_sha256": "ef5001b19134045385c179c4b2b0652068f6fbcf57d916cde97b49f5f2e9255a",
+      "rows_compared": 2617,
+      "csv_xlsx_rows_equal": true
+    },
+    "bundle_catalog": {
+      "csv_file": "店小秘_组合SKU商品清单.csv",
+      "csv_sha256": "297d8d549b88e10c080d44fcbb5131c5ae5fda9e1379346991c051898a2297ce",
+      "xlsx_file": "店小秘_组合SKU商品清单.xlsx",
+      "xlsx_sha256": "b929924444e15638ea1013b9e072240de024c062b9dc0cde81fcd2a80e90af0b",
+      "rows_compared": 175,
+      "csv_xlsx_rows_equal": true
+    },
+    "single_stock": {
+      "csv_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_sha256": "8258c34c3af6ff7fd9be30eb0a4b3e355d69a6e4ede002c02d2bdce9203389fc",
+      "xlsx_file": "店小秘_塘厦仓单品与加工SKU库存清单.xlsx",
+      "xlsx_sha256": "f873089c138394cd101186e40ceffc876a7eb06815160a0bfd4a2faf840acffe",
+      "rows_compared": 1638,
+      "csv_xlsx_rows_equal": true
+    },
+    "bundle_stock": {
+      "csv_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_sha256": "3d85d34a109db3910f8ad622e3ffc709bc82d560e8398d76ecf2141601866041",
+      "xlsx_file": "店小秘_塘厦仓组合SKU库存清单.xlsx",
+      "xlsx_sha256": "3667ebdfad3d256afa1cff1fb5c311a4c2722be10118acb28539e842200bbba6",
+      "rows_compared": 88,
+      "csv_xlsx_rows_equal": true
+    }
+  },
+  "counts": {
+    "conflicting_bundle_sku_groups": 40,
+    "conflicting_bundle_catalog_rows": 95,
+    "bundle_stock_rows_excluded_for_catalog_conflict": 31,
+    "invalid_single_stock_rows": 19,
+    "unbalanced_single_stock_rows": 0,
+    "unbalanced_bundle_stock_rows": 1,
+    "negative_bundle_stock_rows": 1
+  },
+  "exceptions": [
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZH3D404XKL_1Set",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 2,
+          "component_skus": "3D404XKL_black",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 3,
+          "component_skus": "3D404XKL_WHITE",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "3DTARS-1set",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 11,
+          "component_skus": "TARS-Silver 1Pc",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 12,
+          "component_skus": "TARS-Grey 1Pc",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "KAGLTYSK-1 SET",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 13,
+          "component_skus": "KAGLTYSK-B",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 14,
+          "component_skus": "KAGLTYSK-A",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZHSXST-1 Set",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 15,
+          "component_skus": "SXST1-A",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 16,
+          "component_skus": "SXST1-B",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "3DUPSNJ-random 1 set",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 26,
+          "component_skus": "3DUPSNJ-black",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 27,
+          "component_skus": "3DUPSNJ-pink",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 28,
+          "component_skus": "3DUPSNJ-white",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "MMHTAMQ-1Set",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 29,
+          "component_skus": "MMHTAMQ-YELLOW",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 30,
+          "component_skus": "MMHTAMQ-green",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 31,
+          "component_skus": "MMHTAMQ-Blue",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "MMHTAMQ-Green-Yellow",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 32,
+          "component_skus": "MMHTAMQ-YELLOW",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 33,
+          "component_skus": "MMHTAMQ-green",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "MMHTAMQ-Yellow-Blue",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 34,
+          "component_skus": "MMHTAMQ-YELLOW",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 35,
+          "component_skus": "MMHTAMQ-Blue",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "MMHTAMQ- Green-Blue",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 36,
+          "component_skus": "MMHTAMQ-green",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 37,
+          "component_skus": "MMHTAMQ-Blue",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZHBMJ2-1 set",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 43,
+          "component_skus": "BMJ2-bag",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 44,
+          "component_skus": "BMJ2-Silver",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZHCTSJZJ-2Pcs",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 48,
+          "component_skus": "CTSJZJ-Orange",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 49,
+          "component_skus": "CTSJZJ-black",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZH3DTSXR1-1 Set",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 52,
+          "component_skus": "3DTSXR1-7",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 53,
+          "component_skus": "3DTSXR1-5",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 54,
+          "component_skus": "3DTSXR1-8",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 55,
+          "component_skus": "3DTSXR1-4",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 56,
+          "component_skus": "3DTSXR1-2",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 57,
+          "component_skus": "3DTSXR1-3",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 58,
+          "component_skus": "3DTSXR1-1",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 59,
+          "component_skus": "3DTSXR1-6",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZHPDBS-2Pcs",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 65,
+          "component_skus": "PDBS-150-A",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 66,
+          "component_skus": "PDBS-188-B",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZHRJST-1 Pair- black",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 73,
+          "component_skus": "RJST-Left hand - black",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 74,
+          "component_skus": "RJST-Right hand - black",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZHYJC1-1Set",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 75,
+          "component_skus": "YJC1-B",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 76,
+          "component_skus": "YJC1-A",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZH3DYSCDQ1 -White-Short",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 81,
+          "component_skus": "3DYSCDQ2 -White- Gai",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 82,
+          "component_skus": "3DYSCDQ2-white-EU Short",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZHMJGJ-Clip and 100 Sponges",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 90,
+          "component_skus": "MJGJ-Clip",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 91,
+          "component_skus": "MJGJ-50 Sponges",
+          "quantity": "2.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZHMJGJ-Clip and 50 Sponges",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 92,
+          "component_skus": "MJGJ-Clip",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 93,
+          "component_skus": "MJGJ-50 Sponges",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZHMYCT4-B",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 97,
+          "component_skus": "MYCT3-D",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 98,
+          "component_skus": "MYCT4-A",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZHMYCT2-4Pcs",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 101,
+          "component_skus": "MYCT2 - 2.5cm S Rabbit",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 102,
+          "component_skus": "MYCT2 -3cm L Rabbit",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 103,
+          "component_skus": "MYCT2 - 2.5cm S Fold Eared Rabbit",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 104,
+          "component_skus": "MYCT2-3cm L Fold Eared Rabbit",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZHMYCT3- 6 Pcs",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 105,
+          "component_skus": "MYCT3-F",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 106,
+          "component_skus": "MYCT3-E",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 107,
+          "component_skus": "MYCT3-B",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 108,
+          "component_skus": "MYCT3-D",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 109,
+          "component_skus": "MYCT3-A",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 110,
+          "component_skus": "MYCT3-C 1Pc",
+          "quantity": "20.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZHMYSQ1-Pink White 1 Set",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 112,
+          "component_skus": "MYSQ1-White 1pc",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 113,
+          "component_skus": "MYSQ1-pink 1pc",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZH3DYSCDQ2-white-EU Long",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 115,
+          "component_skus": "3DYSCDQ2-white-EU Long",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 116,
+          "component_skus": "3DYSCDQ2 -White- Gai",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZH A Black 1 Set",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 117,
+          "component_skus": "OLBFHD-1Pc Black",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 118,
+          "component_skus": "3DYSCDQ2 - Black Gai",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 119,
+          "component_skus": "3DYSCDQ2-Black-US",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZH3DYSCDQ 90 -White-Short",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 122,
+          "component_skus": "3DYSCDQ2 90-White-EU",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 123,
+          "component_skus": "3DYSCDQ2 90-white-EU Short Pei Jian",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZH3DYSCDQ 90 -White-EU Long",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 124,
+          "component_skus": "3DYSCDQ2 90-White-EU",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 125,
+          "component_skus": "3DYSCDQ2 90-White-EU Long Pei Jian",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZH3DYSCDQ-White-AU",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 126,
+          "component_skus": "3DYSCDQ2 -White- Gai",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 127,
+          "component_skus": "3DYSCDQ-White-AU",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZH3DYSCDQ-White-US",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 128,
+          "component_skus": "3DYSCDQ2 -White- Gai",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 129,
+          "component_skus": "3DYSCDQ-White-US",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZH3DYSCDQ2-Black-AU",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 130,
+          "component_skus": "3DYSCDQ2 - Black Gai",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 131,
+          "component_skus": "3DYSCDQ2-Black-AU",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZH3DYSCDQ2-Black-US",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 132,
+          "component_skus": "3DYSCDQ2 - Black Gai",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 133,
+          "component_skus": "3DYSCDQ2-Black-US",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZH3DYSCDQ2-Orange-AU Plug",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 134,
+          "component_skus": "3DYSCDQ2 - Orange Gai",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 135,
+          "component_skus": "3DYSCDQ2-Orange-AU",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZH3DYSCDQ2-Orange-US Plug",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 136,
+          "component_skus": "3DYSCDQ2 - Orange Gai",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 137,
+          "component_skus": "3DYSCDQ2-Orange-US",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "OLBFHD-Pink and Green",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 147,
+          "component_skus": "OLBFHD-Pink",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 148,
+          "component_skus": "OLBFHD-Green",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "OLBFHD-White and Gray",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 149,
+          "component_skus": "OLBFHD-White",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 150,
+          "component_skus": "OLBFHD-Gray",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "ZHCFCD-2 Pcs",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 151,
+          "component_skus": "CFCD-30CM",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 152,
+          "component_skus": "CFCD-23.5CM",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "BLJBHG1-Red and White 1Set",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 165,
+          "component_skus": "BLJBHG1-Red 1Pc",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 166,
+          "component_skus": "BLJBHG1-White 1Pc",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "MFJZ-B 1 SET",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 168,
+          "component_skus": "BLJG-1Pc",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 169,
+          "component_skus": "MFJZ-2",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "MFJZ-A 1 SET",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 170,
+          "component_skus": "MFJZ-1",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 171,
+          "component_skus": "BLJBHG1-Red 1Pc",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "SXST-1set",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 172,
+          "component_skus": "SXST-A",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 173,
+          "component_skus": "SXST-B",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "bundle_catalog_conflict",
+      "sku": "MNXD-Combination package 1 Set",
+      "reason_codes": [
+        "conflicting_component_list_or_quantity"
+      ],
+      "source_file": "店小秘_组合SKU商品清单.csv",
+      "rows": [
+        {
+          "csv_line": 175,
+          "component_skus": "MNXD-Flat edge",
+          "quantity": "1.0"
+        },
+        {
+          "csv_line": 176,
+          "component_skus": "MNXD-sawtooth edge",
+          "quantity": "1.0"
+        }
+      ]
+    },
+    {
+      "type": "invalid_single_stock",
+      "sku": "3DMPJ_3468_Black",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "total_quantity",
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_line": 17,
+      "total_quantity": -1,
+      "available_quantity": -1,
+      "reserved_quantity": 0
+    },
+    {
+      "type": "invalid_single_stock",
+      "sku": "3DClawd_Clawd_7.5cm",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "total_quantity",
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_line": 72,
+      "total_quantity": -1,
+      "available_quantity": -1,
+      "reserved_quantity": 0
+    },
+    {
+      "type": "invalid_single_stock",
+      "sku": "3D404XKL_WHITE",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "total_quantity",
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_line": 73,
+      "total_quantity": -1,
+      "available_quantity": -1,
+      "reserved_quantity": 0
+    },
+    {
+      "type": "invalid_single_stock",
+      "sku": "3DSSBJ_001_black",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "total_quantity",
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_line": 74,
+      "total_quantity": -1,
+      "available_quantity": -1,
+      "reserved_quantity": 0
+    },
+    {
+      "type": "invalid_single_stock",
+      "sku": "3DSLBJ",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "total_quantity",
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_line": 75,
+      "total_quantity": -1,
+      "available_quantity": -1,
+      "reserved_quantity": 0
+    },
+    {
+      "type": "invalid_single_stock",
+      "sku": "3DWJTSBSJ_WHITE",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "total_quantity",
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_line": 144,
+      "total_quantity": -1,
+      "available_quantity": -1,
+      "reserved_quantity": 0
+    },
+    {
+      "type": "invalid_single_stock",
+      "sku": "3DPPJ_Pink",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "total_quantity",
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_line": 188,
+      "total_quantity": -1,
+      "available_quantity": -1,
+      "reserved_quantity": 0
+    },
+    {
+      "type": "invalid_single_stock",
+      "sku": "3D_Coffee Beans",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "total_quantity",
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_line": 198,
+      "total_quantity": -1,
+      "available_quantity": -1,
+      "reserved_quantity": 0
+    },
+    {
+      "type": "invalid_single_stock",
+      "sku": "3D_White Cup",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "total_quantity",
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_line": 199,
+      "total_quantity": -1,
+      "available_quantity": -1,
+      "reserved_quantity": 0
+    },
+    {
+      "type": "invalid_single_stock",
+      "sku": "3D_White Coffee Cup",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "total_quantity",
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_line": 201,
+      "total_quantity": -1,
+      "available_quantity": -1,
+      "reserved_quantity": 0
+    },
+    {
+      "type": "invalid_single_stock",
+      "sku": "3DPPJ_Pink B",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "total_quantity",
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_line": 236,
+      "total_quantity": -1,
+      "available_quantity": -1,
+      "reserved_quantity": 0
+    },
+    {
+      "type": "invalid_single_stock",
+      "sku": "3DPPJ_Yellow",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "total_quantity",
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_line": 239,
+      "total_quantity": -2,
+      "available_quantity": -2,
+      "reserved_quantity": 0
+    },
+    {
+      "type": "invalid_single_stock",
+      "sku": "3DOLBLSJ1-I WHITE",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "total_quantity",
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_line": 303,
+      "total_quantity": -1,
+      "available_quantity": -1,
+      "reserved_quantity": 0
+    },
+    {
+      "type": "invalid_single_stock",
+      "sku": "NSPD2-army green",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "total_quantity",
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_line": 308,
+      "total_quantity": -1,
+      "available_quantity": -1,
+      "reserved_quantity": 0
+    },
+    {
+      "type": "invalid_single_stock",
+      "sku": "3DYGZJ2-White-M",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "total_quantity",
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_line": 488,
+      "total_quantity": -1,
+      "available_quantity": -1,
+      "reserved_quantity": 0
+    },
+    {
+      "type": "invalid_single_stock",
+      "sku": "3DDeckZJ-Extender",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_line": 683,
+      "total_quantity": 0,
+      "available_quantity": -1,
+      "reserved_quantity": 1
+    },
+    {
+      "type": "invalid_single_stock",
+      "sku": "3DZYSBZJ1-WHITE",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "total_quantity",
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_line": 1344,
+      "total_quantity": -1,
+      "available_quantity": -1,
+      "reserved_quantity": 0
+    },
+    {
+      "type": "invalid_single_stock",
+      "sku": "3DZYSBZJ1-black",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "total_quantity",
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_line": 1345,
+      "total_quantity": -2,
+      "available_quantity": -2,
+      "reserved_quantity": 0
+    },
+    {
+      "type": "invalid_single_stock",
+      "sku": "TARS-Silver 1Pc",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "total_quantity",
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓单品与加工SKU库存清单.csv",
+      "csv_line": 1520,
+      "total_quantity": -1,
+      "available_quantity": -1,
+      "reserved_quantity": 0
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZH3D404XKL_1Set",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 2
+    },
+    {
+      "type": "negative_bundle_stock",
+      "sku": "ZH3D404XKL_1Set",
+      "reason_codes": [
+        "negative_stock_quantity_not_allowed_by_target_schema"
+      ],
+      "negative_fields": [
+        "total_quantity",
+        "available_quantity"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 2,
+      "total_quantity": -1,
+      "available_quantity": -1,
+      "reserved_quantity": 0
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZHBMJ2-1 set",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 9
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZHCTSJZJ-2Pcs",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 13
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZH3DTSXR1-1 Set",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 15
+    },
+    {
+      "type": "unbalanced_bundle_stock",
+      "sku": "ZHMYCT3-C",
+      "reason_codes": [
+        "total_does_not_equal_available_plus_reserved"
+      ],
+      "negative_fields": [],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 19,
+      "total_quantity": 5,
+      "available_quantity": 2,
+      "reserved_quantity": 0,
+      "balance_delta_total_minus_available_and_reserved": 3
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZHPDBS-2Pcs",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 21
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZHRJST-1 Pair- black",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 23
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZHYJC1-1Set",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 24
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZH3DYSCDQ1 -White-Short",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 29
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZHMJGJ-Clip and 100 Sponges",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 37
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZHMJGJ-Clip and 50 Sponges",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 38
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZHMYCT4-B",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 42
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZHMYCT2-4Pcs",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 45
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZHMYCT3- 6 Pcs",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 46
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZHMYSQ1-Pink White 1 Set",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 48
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZH3DYSCDQ2-white-EU Long",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 50
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZH A Black 1 Set",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 51
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZH3DYSCDQ 90 -White-Short",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 54
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZH3DYSCDQ 90 -White-EU Long",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 55
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZH3DYSCDQ-White-AU",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 56
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZH3DYSCDQ-White-US",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 57
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZH3DYSCDQ2-Black-AU",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 58
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZH3DYSCDQ2-Black-US",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 59
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZH3DYSCDQ2-Orange-AU Plug",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 60
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZH3DYSCDQ2-Orange-US Plug",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 61
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "OLBFHD-Pink and Green",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 71
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "OLBFHD-White and Gray",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 72
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "ZHCFCD-2 Pcs",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 73
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "BLJBHG1-Red and White 1Set",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 84
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "MFJZ-B 1 SET",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 86
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "MFJZ-A 1 SET",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 87
+    },
+    {
+      "type": "bundle_stock_excluded_for_catalog_conflict",
+      "sku": "MNXD-Combination package 1 Set",
+      "reason_codes": [
+        "bundle_catalog_components_or_fields_conflict"
+      ],
+      "source_file": "店小秘_塘厦仓组合SKU库存清单.csv",
+      "csv_line": 89
+    }
+  ]
+}
