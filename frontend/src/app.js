@@ -35,6 +35,9 @@ async function render() {
     if (route === "/selection") return selectionPage();
     if (route === "/stores") return storesPage();
     if (route === "/products") return productsPage();
+    if (route === "/commodity-products") return commodityProductsPage();
+    if (route === "/inventory") return inventoryPage();
+    if (route === "/procurement") return procurementPage();
     if (route === "/manual" || route === "/pending") return pendingPage();
     const [, type, id] = route.split("/");
     if (type === "stores" && id) return storePage(Number(id));
@@ -125,6 +128,72 @@ async function productsPage() {
   bindActions();
 }
 
+async function commodityProductsPage(keyword = "") {
+  const query = keyword.trim();
+  const products = await api(`/api/erp/products${query ? `?keyword=${encodeURIComponent(query)}` : ""}`);
+  const rows = products.map((product) => {
+    const dimensions = [product.length_mm, product.width_mm, product.height_mm]
+      .map((value) => value == null ? "—" : `${escapeHtml(value)} mm`).join(" × ");
+    const material = product.filament_type
+      ? `<span class="erp-tag material">${escapeHtml(product.filament_type)}</span>` : "—";
+    const nas = product.nas_archived
+      ? `<span class="erp-tag nas" title="${escapeHtml(product.nas_directory_unc)}">NAS 已归档</span><small class="erp-path">${escapeHtml(product.nas_directory_unc)}</small>`
+      : `<span class="erp-tag muted">未归档</span>`;
+    return `<tr><td><strong>${escapeHtml(product.sku)}</strong><small>${escapeHtml(product.name_zh)}${product.name_en ? ` · ${escapeHtml(product.name_en)}` : ""}</small></td><td>${material}<small>切片 ${product.sliced_weight_g == null ? "—" : `${escapeHtml(product.sliced_weight_g)} g`}</small><small>打印 ${product.print_duration_minutes == null ? "—" : `${escapeHtml(product.print_duration_minutes)} 分钟`}</small></td><td>${dimensions}<small>净重 ${product.net_weight_g == null ? "—" : `${escapeHtml(product.net_weight_g)} g`}</small></td><td>${escapeHtml(product.carton_model || "—")}<small>建议发货重 ${product.suggested_shipping_weight_g == null ? "—" : `${escapeHtml(product.suggested_shipping_weight_g)} g`}</small></td><td>${formatErpMoney(product.cost_price)}</td><td>${nas}</td></tr>`;
+  }).join("");
+  app.innerHTML = shell("商品中台", `<section class="page-heading"><div><p class="eyebrow">COMMODITY PRODUCTS</p><h1>商品中台</h1><p>集中查看 SKU、3D 打印规格、包装建议、供货成本和 NAS 归档位置。</p></div><span class="status-badge ok">${products.length} 个 SKU</span></section><section class="section"><form id="erp-product-search" class="erp-toolbar"><label class="erp-search-label">按 SKU / 关键词检索<input name="keyword" value="${escapeHtml(query)}" placeholder="输入 SKU 或中英文商品名" autocomplete="off"></label><button class="button primary" type="submit">搜索</button>${query ? '<button class="button" id="erp-product-clear" type="button">清除</button>' : ""}</form><div class="table-wrap"><table class="erp-table commodity-table"><thead><tr><th>SKU / 商品</th><th>耗材与切片</th><th>尺寸与净重</th><th>匹配纸箱</th><th>供货价</th><th>NAS 归档</th></tr></thead><tbody>${rows || '<tr><td colspan="6">暂无匹配商品</td></tr>'}</tbody></table></div></section>`);
+  document.querySelector("#erp-product-search").addEventListener("submit", (event) => {
+    event.preventDefault();
+    commodityProductsPage(new FormData(event.currentTarget).get("keyword") || "");
+  });
+  document.querySelector("#erp-product-clear")?.addEventListener("click", () => commodityProductsPage());
+}
+
+async function inventoryPage(keyword = "", lowStockOnly = false) {
+  const params = new URLSearchParams();
+  if (keyword.trim()) params.set("keyword", keyword.trim());
+  if (lowStockOnly) params.set("low_stock_only", "true");
+  const suffix = params.size ? `?${params}` : "";
+  const [summary, stocks] = await Promise.all([
+    api("/api/erp/stocks/summary"),
+    api(`/api/erp/stocks${suffix}`),
+  ]);
+  const rows = stocks.map((stock) => `<tr class="${stock.below_safety_stock ? "erp-low-stock" : ""}"><td><strong>${escapeHtml(stock.sku)}</strong><small>${escapeHtml(stock.product_name)} · ${escapeHtml(stock.warehouse_name)}</small></td><td>${stock.total_quantity}</td><td><strong>${stock.available_quantity}</strong></td><td>${stock.reserved_quantity}</td><td>${stock.in_transit_quantity}</td><td>${stock.safety_stock_min}</td><td>${stock.below_safety_stock ? '<span class="erp-alert">低于安全库存</span>' : '<span class="erp-tag ok">正常</span>'}</td></tr>`).join("");
+  app.innerHTML = shell("仓库库存", `<section class="page-heading"><div><p class="eyebrow">WAREHOUSE INVENTORY</p><h1>仓库库存</h1><p>查看塘厦仓实存、订单占用、可用量与采购在途，并及时发现补货风险。</p></div><span class="status-badge ok">库存价值 ${formatErpMoney(summary.total_value)}</span></section><section class="erp-kpis"><article><span>在库总数</span><strong>${summary.total_quantity}</strong><small>实物库存</small></article><article><span>可用总数</span><strong>${summary.available_quantity}</strong><small>可销售库存</small></article><article><span>待发占用</span><strong>${summary.reserved_quantity}</strong><small>已分配库存</small></article><article><span>待到货在途</span><strong>${summary.in_transit_quantity}</strong><small>已付款采购</small></article></section><section class="section"><form id="erp-stock-search" class="erp-toolbar"><label class="erp-search-label">检索 SKU / 商品名<input name="keyword" value="${escapeHtml(keyword)}" placeholder="输入 SKU 或商品名" autocomplete="off"></label><label class="erp-check-label"><input name="low_stock_only" type="checkbox" ${lowStockOnly ? "checked" : ""}>只看安全库存告急</label><button class="button primary" type="submit">筛选</button></form><div class="table-wrap"><table class="erp-table inventory-table"><thead><tr><th>SKU / 商品 / 仓库</th><th>在库总数</th><th>可用库存</th><th>待发占用</th><th>在途库存</th><th>安全库存</th><th>预警</th></tr></thead><tbody>${rows || '<tr><td colspan="7">暂无库存记录</td></tr>'}</tbody></table></div></section>`);
+  document.querySelector("#erp-stock-search").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    inventoryPage(data.get("keyword") || "", data.has("low_stock_only"));
+  });
+}
+
+async function procurementPage() {
+  const [orders, summary] = await Promise.all([
+    api("/api/erp/procurement/orders"),
+    api("/api/erp/stocks/summary"),
+  ]);
+  const rows = orders.map((order) => {
+    const label = procurementStatusLabel(order.status);
+    const canReceive = ["pending_arrival", "partially_received"].includes(order.status);
+    const details = (order.items || []).map((item) => `<li><strong>${escapeHtml(item.sku)}</strong> ${escapeHtml(item.product_name)} · ${item.quantity_received}/${item.quantity_ordered} 件 · ${formatErpMoney(item.unit_price)}/件</li>`).join("");
+    return `<article class="erp-order"><div class="erp-order-head"><div><p class="eyebrow">${escapeHtml(order.source_platform || "1688")} 采购单</p><h2>${escapeHtml(order.po_number)}</h2><p>${escapeHtml(order.supplier_name)} · ${escapeHtml(order.warehouse_name)}</p></div><span class="erp-order-status ${escapeHtml(order.status)}">${label}</span></div><div class="erp-order-meta"><span>1688 单号 <strong>${escapeHtml(order.order_1688_no || "—")}</strong></span><span>物流单号 <strong>${escapeHtml(order.tracking_number || "—")}</strong></span><span>采购总额 <strong>${formatErpMoney(order.procurement_total)}</strong></span></div><ul class="erp-order-lines">${details || "<li>暂无采购明细</li>"}</ul><div class="erp-order-actions">${canReceive ? `<button class="button primary" data-erp-receive="${order.id}">一键收货入库</button>` : ""}</div></article>`;
+  }).join("");
+  app.innerHTML = shell("采购管理", `<section class="page-heading"><div><p class="eyebrow">1688 PROCUREMENT</p><h1>采购管理</h1><p>跟踪供应商订单、物流和采购明细；确认收货后自动更新塘厦仓库存与流水。</p></div><span class="status-badge">${orders.length} 张采购单</span></section><section class="erp-mini-summary"><span>当前在库 <strong>${summary.total_quantity}</strong></span><span>可用库存 <strong>${summary.available_quantity}</strong></span><span>待到货在途 <strong>${summary.in_transit_quantity}</strong></span></section><section class="section"><div class="erp-order-list">${rows || '<div class="empty-state"><strong>暂无采购单</strong><span>采购单会在录入后显示于此。</span></div>'}</div></section>`);
+  document.querySelectorAll("[data-erp-receive]").forEach((button) => button.addEventListener("click", async () => {
+    const poId = button.dataset.erpReceive;
+    const order = orders.find((item) => String(item.id) === String(poId));
+    if (!window.confirm(`确认采购单 ${order?.po_number || poId} 已收货？该操作会自动增加可用库存并核减在途数量。`)) return;
+    button.disabled = true;
+    try {
+      await api(`/api/erp/procurement/orders/${poId}/receive`, { method: "POST" });
+      await procurementPage();
+    } catch (error) {
+      alert(error.message);
+      button.disabled = false;
+    }
+  }));
+}
+
 async function pendingPage() {
   const [pending, status] = await Promise.all([api("/api/collection/pending"), api("/api/collection/status/today")]);
   app.innerHTML = shell("待人工补采", `<section class="page-heading"><div><p class="eyebrow">MANUAL FALLBACK</p><h1>待人工补采</h1><p>自动采集失败的商品需要在 Chrome 商品页主动补采。</p></div></section>${metrics(status)}<div class="list">${pending.map((row) => `<article class="row"><div><a href="#/products/${row.product_id}"><strong>${row.title || row.platform_product_id}</strong></a><span>${row.store_name} · ${row.failure_reason || "自动采集失败"}</span></div><a class="button" href="${trackedPendingUrl(row)}" target="_blank" rel="noreferrer">打开商品</a></article>`).join("") || empty("当前没有待人工补采商品")}</div>`);
@@ -149,7 +218,7 @@ function isDedicatedWorkerPage() { return new URLSearchParams(location.search).g
 function shell(title, content) {
   const workerMode = isDedicatedWorkerPage();
   document.title = workerMode ? `${title} · 隔离 Chrome 工作模式` : `${title} · AliExpress 竞品监控`;
-  return `<header class="topbar"><a class="brand" href="#/dashboard">AliExpress 竞品监控</a>${workerMode ? '<span class="worker-mode-badge">隔离 Chrome 工作模式</span>' : ''}<nav><a href="#/dashboard">监控台</a><a href="#/stores">店铺</a><a href="#/products">商品</a><a href="#/selection">选品候选</a><a href="#/manual">人工处理</a><button class="nav-logout" data-action="logout">退出登录</button></nav></header><main><div class="page-title">${title}</div>${content}</main>`;
+  return `<header class="topbar"><a class="brand" href="#/dashboard">AliExpress 竞品监控</a>${workerMode ? '<span class="worker-mode-badge">隔离 Chrome 工作模式</span>' : ''}<nav><a href="#/dashboard">监控台</a><a href="#/stores">店铺</a><a href="#/products">商品</a><a href="#/commodity-products">商品中台</a><a href="#/inventory">仓库库存</a><a href="#/procurement">采购管理</a><a href="#/selection">选品候选</a><a href="#/manual">人工处理</a><button class="nav-logout" data-action="logout">退出登录</button></nav></header><main><div class="page-title">${title}</div>${content}</main>`;
 }
 function loginPage() { app.innerHTML = `<main class="auth-page"><section class="auth-panel"><p class="eyebrow">PRIVATE MONITOR</p><h1>登录监控台</h1><p class="auth-hint">登录后访问云端店铺、商品和历史快照。</p><form id="hosted-login"><label>账号<input name="username" autocomplete="username" required></label><label>密码<input name="password" type="password" autocomplete="current-password" required></label><button class="button primary" type="submit">登录</button></form><p id="hosted-login-error" class="warning-text" hidden></p></section></main>`; document.querySelector("#hosted-login").addEventListener("submit", async (event) => { event.preventDefault(); const form = event.currentTarget; const error = document.querySelector("#hosted-login-error"); error.hidden = true; try { await api("/api/auth/login", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(form))) }); location.hash = "#/dashboard"; await render(); } catch (err) { error.textContent = err.message; error.hidden = false; } }); }
 function metrics(s) { return `<section class="metric-grid">${metric("活跃商品", s.total_products, "今日")}${metric("自动成功", s.auto_success, "今日")}${metric("自动失败", s.auto_failed, "今日")}${metric("手动完成", s.manual_completed, "今日")}${metric("待人工补采", s.pending_manual, "当前")}${metric("成功率", `${s.success_rate}%`, "公开数据采集")}</section>`; }
@@ -169,6 +238,8 @@ function productHistoryTable(rows) { return `<div class="table-wrap"><table><the
 function bindHistoryPeriods() { document.querySelectorAll("[data-history-days]").forEach((button) => button.addEventListener("click", () => { const days = Number(button.dataset.historyDays) || 30; const cutoff = new Date(); cutoff.setHours(0, 0, 0, 0); cutoff.setDate(cutoff.getDate() - days + 1); const cutoffDate = `${cutoff.getFullYear()}-${String(cutoff.getMonth() + 1).padStart(2, "0")}-${String(cutoff.getDate()).padStart(2, "0")}`; document.querySelectorAll("tr[data-history-date]").forEach((row) => { row.hidden = row.dataset.historyDate < cutoffDate; }); document.querySelectorAll("[data-history-days]").forEach((item) => { const active = item === button; item.classList.toggle("primary", active); item.setAttribute("aria-pressed", String(active)); }); })); document.querySelector('[data-history-days="30"]')?.click(); }
 function empty(text) { return `<div class="empty-state"><strong>${text}</strong></div>`; }
 function formatDate(value) { return value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "—"; }
+function formatErpMoney(value) { return Number(value || 0).toLocaleString("zh-CN", { style: "currency", currency: "CNY" }); }
+function procurementStatusLabel(status) { return ({ draft: "草稿", ordered_unpaid: "待付款", pending_arrival: "待到货", partially_received: "部分入库", completed: "已入库", cancelled: "已取消" })[status] || status || "未知状态"; }
 function renderError(title, detail) { app.innerHTML = `<main class="error-page"><p class="eyebrow">${title}</p><h1>监控台暂时无法连接</h1><p>${detail}</p><p>Backend 地址：<code>${config.apiBaseUrl || "未配置"}</code></p><button class="button primary" onclick="location.reload()">重新连接</button></main>`; }
 
 function bindActions() {

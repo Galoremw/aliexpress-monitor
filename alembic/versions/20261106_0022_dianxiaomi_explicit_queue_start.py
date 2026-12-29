@@ -20,7 +20,7 @@ def upgrade() -> None:
     op.execute(
         """
         UPDATE dianxiaomi_queue_control
-        SET active_run_started_at = NOW()
+        SET active_run_started_at = CURRENT_TIMESTAMP
         WHERE id = 1
           AND is_paused = FALSE
           AND EXISTS (
@@ -33,7 +33,7 @@ def upgrade() -> None:
         """
         UPDATE dianxiaomi_queue_control
         SET is_paused = TRUE,
-            paused_at = COALESCE(paused_at, NOW()),
+            paused_at = COALESCE(paused_at, CURRENT_TIMESTAMP),
             paused_reason = 'awaiting_start',
             active_run_started_at = NULL
         WHERE id = 1 AND paused_reason = 'needs_confirmation'
@@ -43,7 +43,7 @@ def upgrade() -> None:
         """
         UPDATE dianxiaomi_queue_control
         SET is_paused = TRUE,
-            paused_at = NOW(),
+            paused_at = CURRENT_TIMESTAMP,
             paused_reason = 'awaiting_start',
             active_run_started_at = NULL
         WHERE id = 1
