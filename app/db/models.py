@@ -865,6 +865,9 @@ class Warehouse(Base):
     locations: Mapped[list[WarehouseLocation]] = relationship(back_populates="warehouse")
     stocks: Mapped[list[InventoryStock]] = relationship(back_populates="warehouse")
     transactions: Mapped[list[InventoryTransaction]] = relationship(back_populates="warehouse")
+    purchasing_orders: Mapped[list[PurchasingOrder]] = relationship(
+        back_populates="target_warehouse"
+    )
 
 
 class WarehouseLocation(Base):
@@ -942,6 +945,9 @@ class CommodityProduct(Base):
 
     stocks: Mapped[list[InventoryStock]] = relationship(back_populates="product")
     transactions: Mapped[list[InventoryTransaction]] = relationship(back_populates="product")
+    purchasing_order_items: Mapped[list[PurchasingOrderItem]] = relationship(
+        back_populates="product"
+    )
 
 
 class InventoryStock(Base):
@@ -1047,3 +1053,98 @@ class InventoryTransaction(Base):
     product: Mapped[CommodityProduct] = relationship(back_populates="transactions")
     warehouse: Mapped[Warehouse] = relationship(back_populates="transactions")
     location: Mapped[WarehouseLocation | None] = relationship()
+
+
+class PurchasingOrder(Base):
+    """A supplier order tracked from draft through warehouse receipt."""
+
+    __tablename__ = "purchasing_orders"
+    __table_args__ = (
+        UniqueConstraint("po_number", name="uq_purchasing_orders_po_number"),
+        CheckConstraint(
+            "status IN ('draft', 'ordered_unpaid', 'pending_arrival', "
+            "'partially_received', 'completed', 'cancelled')",
+            name="ck_purchasing_orders_status",
+        ),
+        CheckConstraint("total_amount >= 0", name="ck_purchasing_orders_total_nonnegative"),
+        CheckConstraint(
+            "shipping_fee >= 0", name="ck_purchasing_orders_shipping_nonnegative"
+        ),
+        Index("ix_purchasing_orders_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    po_number: Mapped[str] = mapped_column(String(64), nullable=False)
+    supplier_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    source_platform: Mapped[str] = mapped_column(
+        String(32), default="1688", server_default="1688", nullable=False
+    )
+    target_warehouse_id: Mapped[int] = mapped_column(
+        ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), default="draft", server_default="draft", nullable=False
+    )
+    total_amount: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), default=Decimal("0"), server_default="0", nullable=False
+    )
+    shipping_fee: Mapped[Decimal] = mapped_column(
+        Numeric(8, 2), default=Decimal("0"), server_default="0", nullable=False
+    )
+    external_order_id: Mapped[str | None] = mapped_column(String(64))
+    tracking_number: Mapped[str | None] = mapped_column(String(64))
+    carrier_name: Mapped[str | None] = mapped_column(String(64))
+    operator: Mapped[str | None] = mapped_column(String(64), default="AI_Bot")
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    target_warehouse: Mapped[Warehouse] = relationship(back_populates="purchasing_orders")
+    items: Mapped[list[PurchasingOrderItem]] = relationship(
+        back_populates="purchasing_order",
+        cascade="all, delete-orphan",
+        order_by="PurchasingOrderItem.id",
+    )
+
+
+class PurchasingOrderItem(Base):
+    """A product and supplier variant included in a purchasing order."""
+
+    __tablename__ = "purchasing_order_items"
+    __table_args__ = (
+        UniqueConstraint("po_id", "product_id", name="uq_purchasing_order_item_product"),
+        CheckConstraint(
+            "quantity_ordered > 0", name="ck_purchasing_order_item_ordered_positive"
+        ),
+        CheckConstraint(
+            "quantity_received >= 0", name="ck_purchasing_order_item_received_nonnegative"
+        ),
+        CheckConstraint(
+            "quantity_received <= quantity_ordered",
+            name="ck_purchasing_order_item_received_lte_ordered",
+        ),
+        CheckConstraint("unit_price >= 0", name="ck_purchasing_order_item_price_nonnegative"),
+        Index("ix_purchasing_order_items_po", "po_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    po_id: Mapped[int] = mapped_column(
+        ForeignKey("purchasing_orders.id", ondelete="CASCADE"), nullable=False
+    )
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("commodity_products.id", ondelete="RESTRICT"), nullable=False
+    )
+    supplier_sku_title: Mapped[str | None] = mapped_column(String(255))
+    supplier_product_url: Mapped[str | None] = mapped_column(String(512))
+    quantity_ordered: Mapped[int] = mapped_column(Integer, nullable=False)
+    quantity_received: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+
+    purchasing_order: Mapped[PurchasingOrder] = relationship(back_populates="items")
+    product: Mapped[CommodityProduct] = relationship(back_populates="purchasing_order_items")
