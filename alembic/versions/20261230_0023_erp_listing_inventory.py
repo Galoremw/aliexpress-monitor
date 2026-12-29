@@ -7,7 +7,7 @@ import sqlalchemy as sa
 
 
 revision: str = "20261230_0023"
-down_revision: str | None = "20261106_0022"
+down_revision: str | None = "20261229_0024"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
