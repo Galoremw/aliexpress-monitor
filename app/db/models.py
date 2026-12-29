@@ -177,6 +177,85 @@ class Product(Base):
     )
 
 
+class ProductListingDraft(Base):
+    """Locally reviewed listing edits kept separate from monitored source data."""
+
+    __tablename__ = "product_listing_drafts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    optimized_title: Mapped[str | None] = mapped_column(String(1024))
+    selling_points: Mapped[str | None] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text)
+    faq: Mapped[str | None] = mapped_column(Text)
+    material: Mapped[str | None] = mapped_column(String(16))
+    filament_grams: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    length_mm: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    width_mm: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    height_mm: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    purchase_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    carton_name: Mapped[str | None] = mapped_column(String(64))
+    shipment_weight_g: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    status: Mapped[str] = mapped_column(
+        String(16), default="DRAFT", server_default="DRAFT", nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class ErpStock(Base):
+    __tablename__ = "erp_stocks"
+    __table_args__ = (
+        UniqueConstraint("product_id", "sku", name="uq_erp_stock_product_sku"),
+        CheckConstraint("on_hand >= 0", name="ck_erp_stock_on_hand_nonnegative"),
+        CheckConstraint("reserved >= 0", name="ck_erp_stock_reserved_nonnegative"),
+        CheckConstraint("incoming >= 0", name="ck_erp_stock_incoming_nonnegative"),
+        CheckConstraint("reorder_threshold >= 0", name="ck_erp_stock_reorder_nonnegative"),
+        Index("ix_erp_stocks_location", "location"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    sku: Mapped[str] = mapped_column(String(128), nullable=False)
+    specification: Mapped[str | None] = mapped_column(String(255))
+    on_hand: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    reserved: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    incoming: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    reorder_threshold: Mapped[int] = mapped_column(
+        Integer, default=5, server_default="5", nullable=False
+    )
+    location: Mapped[str | None] = mapped_column(String(64))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class ErpStockTransaction(Base):
+    __tablename__ = "erp_stock_transactions"
+    __table_args__ = (Index("ix_erp_stock_transactions_stock_created", "stock_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    stock_id: Mapped[int] = mapped_column(
+        ForeignKey("erp_stocks.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    transaction_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    quantity_change: Mapped[int] = mapped_column(Integer, nullable=False)
+    quantity_before: Mapped[int] = mapped_column(Integer, nullable=False)
+    quantity_after: Mapped[int] = mapped_column(Integer, nullable=False)
+    remarks: Mapped[str] = mapped_column(String(500), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
 class ProductReview(Base):
     __tablename__ = "product_reviews"
     __table_args__ = (

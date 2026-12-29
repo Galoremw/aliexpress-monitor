@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}编辑商品 · {{ source_title }}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/erp.css?v=20261230-1">{% endblock %}
+{% block content %}
+<section class="page-heading erp-heading">
+  <div><p class="eyebrow">LISTING &amp; PRODUCT EDIT</p><h1>商品优化编辑</h1><p>{{ source_title }}</p></div>
+  <a class="button" href="/commodity-products">返回列表</a>
+</section>
+<form id="product-edit-form" class="erp-edit-layout" data-product-id="{{ product.id }}">
+  <div class="erp-edit-main">
+    <section class="erp-panel">
+      <div class="section-heading"><div><h2>链接内容</h2><span>草稿仅保存在本地，待人工审查</span></div><a class="erp-source-link" href="{{ product.url }}" target="_blank" rel="noreferrer">查看来源 ↗</a></div>
+      <label class="erp-field" for="optimized-title">优化标题</label>
+      <input id="optimized-title" name="optimized_title" class="erp-input" maxlength="1024" value="{{ (draft.optimized_title if draft and draft.optimized_title else source_title)|e }}" autocomplete="off">
+      <div class="title-meter" aria-live="polite"><strong id="title-count">0</strong><span>/ 128 字符（含空格）</span><span id="title-state" class="title-state"></span></div>
+      <p id="title-punctuation" class="field-hint" role="status"></p>
+
+      <label class="erp-field" for="selling-points">核心卖点 <small>每行一条</small></label>
+      <textarea id="selling-points" name="selling_points" rows="5" placeholder="耐用材质\n轻量结构\n安装简单">{{ draft.selling_points if draft and draft.selling_points else '' }}</textarea>
+      <label class="erp-field" for="description">商品描述</label>
+      <textarea id="description" name="description" rows="8" placeholder="编写简洁清晰的商品说明">{{ draft.description if draft and draft.description else '' }}</textarea>
+      <label class="erp-field" for="faq">FAQ</label>
+      <textarea id="faq" name="faq" rows="5" placeholder="Q: ...\nA: ...">{{ draft.faq if draft and draft.faq else '' }}</textarea>
+      <p id="tbc-alert" class="tbc-alert" role="status" hidden>发现 [TBC] 待确认项，请审查后再发布。</p>
+    </section>
+
+    <section class="erp-panel">
+      <div class="section-heading"><div><h2>3D 打印规格与核价</h2><span>尺寸输入 mm；箱重 50g，缓冲 5g</span></div></div>
+      <div class="erp-fields-grid">
+        <label class="erp-field" for="material">耗材<select id="material" name="material"><option value="PLA"{% if not draft or draft.material == 'PLA' %} selected{% endif %}>PLA</option><option value="PETG"{% if draft and draft.material == 'PETG' %} selected{% endif %}>PETG</option></select></label>
+        <label class="erp-field" for="filament-grams">切片克重（g）<input id="filament-grams" name="filament_grams" type="number" min="0" step="0.01" value="{{ draft.filament_grams if draft and draft.filament_grams is not none else '' }}"></label>
+        <label class="erp-field" for="length-mm">长（mm）<input id="length-mm" name="length_mm" type="number" min="0" step="0.1" value="{{ draft.length_mm if draft and draft.length_mm is not none else '' }}"></label>
+        <label class="erp-field" for="width-mm">宽（mm）<input id="width-mm" name="width_mm" type="number" min="0" step="0.1" value="{{ draft.width_mm if draft and draft.width_mm is not none else '' }}"></label>
+        <label class="erp-field" for="height-mm">高（mm）<input id="height-mm" name="height_mm" type="number" min="0" step="0.1" value="{{ draft.height_mm if draft and draft.height_mm is not none else '' }}"></label>
+        <label class="erp-field" for="purchase-cost">采购 / 耗材底价（元）<input id="purchase-cost" name="purchase_cost" type="number" min="0" step="0.01" value="{{ draft.purchase_cost if draft and draft.purchase_cost is not none else '' }}"></label>
+      </div>
+      <div class="calc-cards" aria-live="polite">
+        <div><span>推荐纸箱</span><strong id="carton-result">10 号半 · 17.5 × 9.5 × 5.75 cm</strong></div>
+        <div><span>总发货重</span><strong id="shipping-weight">输入克重后计算</strong><small>切片重 + 50g 箱重 + 5g 缓冲</small></div>
+        <div><span>供货底价</span><strong id="supply-price">输入底价后计算</strong><small>(底价 + 1.00 包装 + 0.40 物流) × 2.1</small></div>
+      </div>
+      <p id="carton-fit" class="field-hint"></p>
+    </section>
+  </div>
+  <aside class="erp-edit-side">
+    <section class="erp-panel gallery-panel">
+      <div class="section-heading"><div><h2>图片预览</h2><span>来源：最近商品快照</span></div></div>
+      <div class="erp-gallery">
+        {% for image in gallery_images %}<a href="{{ image }}" target="_blank" rel="noreferrer"><img src="{{ image }}" alt="商品图片 {{ loop.index }}" loading="lazy"><small>{% if loop.first %}主图{% else %}实物图 {{ loop.index - 1 }}{% endif %}</small></a>{% else %}<p class="erp-empty">暂无可预览图片。接入 NAS 图库后可在此选择水印主图与实物图。</p>{% endfor %}
+      </div>
+    </section>
+    <section class="erp-panel erp-save-panel">
+      <span class="erp-badge draft">本地草稿</span>
+      <p>保存后仍为草稿，不会推送到平台。</p>
+      <button class="button primary" type="submit">保存待发布草稿</button>
+      <a class="button" href="/commodity-products">返回列表</a>
+      <p id="save-message" class="save-message" role="status" aria-live="polite"></p>
+    </section>
+  </aside>
+</form>
+{% endblock %}
+{% block scripts %}<script src="/static/erp.js?v=20261230-1" defer></script>{% endblock %}
