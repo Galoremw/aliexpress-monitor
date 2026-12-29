@@ -842,3 +842,44 @@ class PricingRecord(Base):
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     rule: Mapped[PricingRuleVersion] = relationship(back_populates="records")
+
+
+class ProductListingDraft(Base):
+    """A channel-ready product listing draft saved by the local workbench."""
+
+    __tablename__ = "product_listing_drafts"
+    __table_args__ = (
+        CheckConstraint(
+            "platform IN ('aliexpress', 'managed')", name="ck_listing_drafts_platform"
+        ),
+        CheckConstraint("status IN ('DRAFT', 'READY')", name="ck_listing_drafts_status"),
+        Index("ix_listing_drafts_updated_at", "updated_at"),
+        Index("ix_listing_drafts_platform_status", "platform", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    platform: Mapped[str] = mapped_column(String(32), default="aliexpress", nullable=False)
+    store_name: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    title: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    category_path: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    attributes_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    variants_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    images_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    packaging_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    logistics_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    selling_points_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    desktop_description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    mobile_description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="DRAFT", nullable=False)
+    platform_push_status: Mapped[str] = mapped_column(
+        String(32), default="not_connected", nullable=False
+    )
+    dianxiaomi_push_status: Mapped[str] = mapped_column(
+        String(32), default="not_connected", nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )

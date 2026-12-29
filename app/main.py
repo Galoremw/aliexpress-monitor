@@ -10,12 +10,14 @@ from app.api.router import router
 from app.api.reviews import router as reviews_router
 from app.api.auth import router as auth_router
 from app.api.pricing import router as pricing_router
+from app.api.erp import router as erp_router
 from app.core.config import get_settings
 from app.db.session import get_session_factory
 from app.core.auth import ensure_bootstrap_admin
 from app.scheduler import create_scheduler
 from app.dashboard.router import router as dashboard_router
 from app.dashboard.pricing import router as pricing_page_router
+from app.dashboard.erp import router as erp_page_router
 
 settings = get_settings()
 # Keep the first-party local and Pages entry points available even when a
@@ -56,7 +58,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_frontend_origins + ["http://127.0.0.1:8000", "http://localhost:8000"],
     allow_origin_regex=settings.extension_allowed_origin_regex,
-    allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
     allow_credentials=True,
 )
@@ -65,7 +67,9 @@ app.include_router(reviews_router)
 app.include_router(auth_router)
 app.include_router(dashboard_router)
 app.include_router(pricing_router)
+app.include_router(erp_router)
 app.include_router(pricing_page_router)
+app.include_router(erp_page_router)
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 
