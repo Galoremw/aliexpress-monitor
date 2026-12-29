@@ -35,6 +35,11 @@ def test_all_tables_are_created(db_session):
         "browser_collection_run_helpers",
         "product_reviews",
         "review_collection_tasks",
+        "warehouses",
+        "warehouse_locations",
+        "commodity_products",
+        "inventory_stocks",
+        "inventory_transactions",
     } <= tables
 
 
@@ -72,6 +77,32 @@ def test_alembic_upgrade_creates_schema(tmp_path: Path, monkeypatch):
     assert "product_reviews" not in downgraded.get_table_names()
     assert "review_collection_tasks" not in downgraded.get_table_names()
     assert "business_role" not in {column["name"] for column in downgraded.get_columns("products")}
+    engine.dispose()
+    get_settings.cache_clear()
+
+
+def test_inventory_migration_applies_from_previous_head(tmp_path: Path, monkeypatch):
+    database_path = tmp_path / "inventory-migration.db"
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{database_path.as_posix()}")
+
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+    config = Config("alembic.ini")
+    command.stamp(config, "20261106_0022")
+    command.upgrade(config, "head")
+
+    from sqlalchemy import create_engine
+
+    engine = create_engine(f"sqlite:///{database_path.as_posix()}")
+    tables = set(inspect(engine).get_table_names())
+    assert {
+        "warehouses",
+        "warehouse_locations",
+        "commodity_products",
+        "inventory_stocks",
+        "inventory_transactions",
+    } <= tables
     engine.dispose()
     get_settings.cache_clear()
 

@@ -842,3 +842,208 @@ class PricingRecord(Base):
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     rule: Mapped[PricingRuleVersion] = relationship(back_populates="records")
+
+
+class Warehouse(Base):
+    """A physical warehouse that owns stock records."""
+
+    __tablename__ = "warehouses"
+    __table_args__ = (UniqueConstraint("code", name="uq_warehouses_code"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    address: Mapped[str | None] = mapped_column(Text)
+    owner_name: Mapped[str | None] = mapped_column(String(128))
+    is_default: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    locations: Mapped[list[WarehouseLocation]] = relationship(back_populates="warehouse")
+    stocks: Mapped[list[InventoryStock]] = relationship(back_populates="warehouse")
+    transactions: Mapped[list[InventoryTransaction]] = relationship(back_populates="warehouse")
+
+
+class WarehouseLocation(Base):
+    __tablename__ = "warehouse_locations"
+    __table_args__ = (
+        UniqueConstraint(
+            "warehouse_id", "zone_name", "shelf_code", name="uq_warehouse_location_shelf"
+        ),
+        Index("ix_warehouse_locations_warehouse_zone", "warehouse_id", "zone_name"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    warehouse_id: Mapped[int] = mapped_column(
+        ForeignKey("warehouses.id", ondelete="CASCADE"), nullable=False
+    )
+    zone_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    shelf_code: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    warehouse: Mapped[Warehouse] = relationship(back_populates="locations")
+    stocks: Mapped[list[InventoryStock]] = relationship(back_populates="location")
+
+
+class CommodityProduct(Base):
+    """Canonical SKU and its manufacturing/shipping specifications."""
+
+    __tablename__ = "commodity_products"
+    __table_args__ = (
+        UniqueConstraint("sku", name="uq_commodity_products_sku"),
+        CheckConstraint(
+            "product_type IN ('SINGLE', 'BUNDLE')", name="ck_commodity_products_type"
+        ),
+        CheckConstraint("cost_price >= 0", name="ck_commodity_products_cost_nonnegative"),
+        CheckConstraint(
+            "(length_mm IS NULL OR length_mm >= 0) AND "
+            "(width_mm IS NULL OR width_mm >= 0) AND "
+            "(height_mm IS NULL OR height_mm >= 0) AND "
+            "(net_weight_g IS NULL OR net_weight_g >= 0) AND "
+            "(sliced_weight_g IS NULL OR sliced_weight_g >= 0) AND "
+            "(print_duration_minutes IS NULL OR print_duration_minutes >= 0) AND "
+            "(suggested_shipping_weight_g IS NULL OR suggested_shipping_weight_g >= 0)",
+            name="ck_commodity_products_spec_nonnegative",
+        ),
+        Index("ix_commodity_products_type", "product_type"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sku: Mapped[str] = mapped_column(String(128), nullable=False)
+    name_zh: Mapped[str] = mapped_column(String(255), nullable=False)
+    name_en: Mapped[str | None] = mapped_column(String(255))
+    product_type: Mapped[str] = mapped_column(
+        String(16), default="SINGLE", server_default="SINGLE", nullable=False
+    )
+    cost_price: Mapped[Decimal] = mapped_column(
+        Numeric(14, 4), default=Decimal("0"), server_default="0", nullable=False
+    )
+    length_mm: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    width_mm: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    height_mm: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    net_weight_g: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    filament_type: Mapped[str | None] = mapped_column(String(128))
+    sliced_weight_g: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    print_duration_minutes: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    carton_model: Mapped[str | None] = mapped_column(String(128))
+    suggested_shipping_weight_g: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    nas_directory_unc: Mapped[str | None] = mapped_column(String(2048))
+    model_3mf_filename: Mapped[str | None] = mapped_column(String(255))
+    gallery_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    source_channel: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    stocks: Mapped[list[InventoryStock]] = relationship(back_populates="product")
+    transactions: Mapped[list[InventoryTransaction]] = relationship(back_populates="product")
+
+
+class InventoryStock(Base):
+    """One aggregate stock row per SKU and warehouse."""
+
+    __tablename__ = "inventory_stocks"
+    __table_args__ = (
+        UniqueConstraint("warehouse_id", "product_id", name="uq_inventory_stock_warehouse_sku"),
+        CheckConstraint("total_quantity >= 0", name="ck_inventory_stock_total_nonnegative"),
+        CheckConstraint("reserved_quantity >= 0", name="ck_inventory_stock_reserved_nonnegative"),
+        CheckConstraint("available_quantity >= 0", name="ck_inventory_stock_available_nonnegative"),
+        CheckConstraint("in_transit_quantity >= 0", name="ck_inventory_stock_transit_nonnegative"),
+        CheckConstraint("safety_stock_min >= 0", name="ck_inventory_stock_safety_nonnegative"),
+        CheckConstraint(
+            "reserved_quantity <= total_quantity", name="ck_inventory_stock_reserved_lte_total"
+        ),
+        CheckConstraint(
+            "available_quantity + reserved_quantity = total_quantity",
+            name="ck_inventory_stock_available_balance",
+        ),
+        CheckConstraint(
+            "safety_stock_max IS NULL OR safety_stock_max >= safety_stock_min",
+            name="ck_inventory_stock_safety_bounds",
+        ),
+        Index("ix_inventory_stock_warehouse_available", "warehouse_id", "available_quantity"),
+        Index("ix_inventory_stock_product", "product_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    warehouse_id: Mapped[int] = mapped_column(
+        ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False
+    )
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("commodity_products.id", ondelete="RESTRICT"), nullable=False
+    )
+    location_id: Mapped[int | None] = mapped_column(
+        ForeignKey("warehouse_locations.id", ondelete="SET NULL")
+    )
+    total_quantity: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    reserved_quantity: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    available_quantity: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    in_transit_quantity: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    safety_stock_min: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    safety_stock_max: Mapped[int | None] = mapped_column(Integer)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    warehouse: Mapped[Warehouse] = relationship(back_populates="stocks")
+    product: Mapped[CommodityProduct] = relationship(back_populates="stocks")
+    location: Mapped[WarehouseLocation | None] = relationship(back_populates="stocks")
+
+
+class InventoryTransaction(Base):
+    __tablename__ = "inventory_transactions"
+    __table_args__ = (
+        CheckConstraint(
+            "transaction_type IN ('3D打印入库', '采购入库', '订单出库', '报损', '盘点调整')",
+            name="ck_inventory_transaction_type",
+        ),
+        CheckConstraint("quantity_change <> 0", name="ck_inventory_transaction_change_nonzero"),
+        CheckConstraint("quantity_before >= 0", name="ck_inventory_transaction_before_nonnegative"),
+        CheckConstraint("quantity_after >= 0", name="ck_inventory_transaction_after_nonnegative"),
+        CheckConstraint(
+            "quantity_after = quantity_before + quantity_change",
+            name="ck_inventory_transaction_quantity_balance",
+        ),
+        Index("ix_inventory_transactions_product_created", "product_id", "created_at"),
+        Index("ix_inventory_transactions_warehouse_created", "warehouse_id", "created_at"),
+        Index("ix_inventory_transactions_reference", "reference_no"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("commodity_products.id", ondelete="RESTRICT"), nullable=False
+    )
+    warehouse_id: Mapped[int] = mapped_column(
+        ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False
+    )
+    location_id: Mapped[int | None] = mapped_column(
+        ForeignKey("warehouse_locations.id", ondelete="SET NULL")
+    )
+    transaction_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    quantity_change: Mapped[int] = mapped_column(Integer, nullable=False)
+    quantity_before: Mapped[int] = mapped_column(Integer, nullable=False)
+    quantity_after: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    reference_no: Mapped[str | None] = mapped_column(String(128))
+    remarks: Mapped[str | None] = mapped_column(Text)
+    operator_name: Mapped[str | None] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    product: Mapped[CommodityProduct] = relationship(back_populates="transactions")
+    warehouse: Mapped[Warehouse] = relationship(back_populates="transactions")
+    location: Mapped[WarehouseLocation | None] = relationship()
