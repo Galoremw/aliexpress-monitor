@@ -1,62 +1,125 @@
 {% extends "base.html" %}
-{% block title %}编辑商品 · {{ source_title }}{% endblock %}
-{% block styles %}<link rel="stylesheet" href="/static/erp.css?v=20261230-1">{% endblock %}
+{% block title %}商品刊登工作台{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/product_edit.css?v=20261230-1">{% endblock %}
 {% block content %}
-<section class="page-heading erp-heading">
-  <div><p class="eyebrow">LISTING &amp; PRODUCT EDIT</p><h1>商品优化编辑</h1><p>{{ source_title }}</p></div>
-  <a class="button" href="/commodity-products">返回列表</a>
-</section>
-<form id="product-edit-form" class="erp-edit-layout" data-product-id="{{ product.id }}">
-  <div class="erp-edit-main">
-    <section class="erp-panel">
-      <div class="section-heading"><div><h2>链接内容</h2><span>草稿仅保存在本地，待人工审查</span></div><a class="erp-source-link" href="{{ product.url }}" target="_blank" rel="noreferrer">查看来源 ↗</a></div>
-      <label class="erp-field" for="optimized-title">优化标题</label>
-      <input id="optimized-title" name="optimized_title" class="erp-input" maxlength="1024" value="{{ (draft.optimized_title if draft and draft.optimized_title else source_title)|e }}" autocomplete="off">
-      <div class="title-meter" aria-live="polite"><strong id="title-count">0</strong><span>/ 128 字符（含空格）</span><span id="title-state" class="title-state"></span></div>
-      <p id="title-punctuation" class="field-hint" role="status"></p>
+<div id="listingWorkbench" data-draft-id="{{ draft_id or '' }}">
+  <section class="page-heading listing-heading">
+    <div>
+      <p class="eyebrow">CROSS-BORDER LISTING WORKBENCH</p>
+      <h1>商品刊登工作台</h1>
+      <p>维护商品信息、SKU、图片与物流参数，保存为待发布草稿。</p>
+    </div>
+    <div class="listing-actions">
+      <button id="newDraftButton" class="button" type="button">新建草稿</button>
+      <button id="saveDraftButton" class="button primary" type="button">保存待发布草稿</button>
+    </div>
+  </section>
 
-      <label class="erp-field" for="selling-points">核心卖点 <small>每行一条</small></label>
-      <textarea id="selling-points" name="selling_points" rows="5" placeholder="耐用材质\n轻量结构\n安装简单">{{ draft.selling_points if draft and draft.selling_points else '' }}</textarea>
-      <label class="erp-field" for="description">商品描述</label>
-      <textarea id="description" name="description" rows="8" placeholder="编写简洁清晰的商品说明">{{ draft.description if draft and draft.description else '' }}</textarea>
-      <label class="erp-field" for="faq">FAQ</label>
-      <textarea id="faq" name="faq" rows="5" placeholder="Q: ...\nA: ...">{{ draft.faq if draft and draft.faq else '' }}</textarea>
-      <p id="tbc-alert" class="tbc-alert" role="status" hidden>发现 [TBC] 待确认项，请审查后再发布。</p>
-    </section>
+  <div class="listing-layout">
+    <main class="listing-editor">
+      <section class="listing-panel listing-basics" aria-labelledby="basicInfoTitle">
+        <div class="listing-section-heading"><div><span class="listing-step">01</span><div><h2 id="basicInfoTitle">基础信息</h2><p>选择发布渠道与店铺，维护商品标题、类目和平台属性。</p></div></div><span class="platform-mark">ALIEXPRESS · ERP</span></div>
+        <div class="listing-field-grid">
+          <label>发布平台
+            <select id="platform"><option value="aliexpress">速卖通</option><option value="managed">全托管</option></select>
+          </label>
+          <label>店铺名称
+            <input id="storeName" maxlength="255" placeholder="输入或选择店铺">
+          </label>
+        </div>
+        <label class="listing-block-label" for="titleInput">商品标题</label>
+        <textarea id="titleInput" class="listing-title-input" maxlength="512" rows="2" placeholder="建议使用清晰、准确的商品描述"></textarea>
+        <div class="title-meter-row">
+          <span id="titleMeter" class="title-meter" aria-live="polite">0 / 115–128 字符</span>
+          <span id="titleRuleMessage" class="title-rule-message">标题需为 115–128 字符，且不含标点符号</span>
+        </div>
+        <div class="listing-field-grid listing-category-grid">
+          <label>类目快捷选择
+            <select id="categoryPreset">
+              <option value="">选择常用类目</option>
+              <option>家居与厨房用品</option>
+              <option>玩具与模型</option>
+              <option>手工与创意用品</option>
+              <option>3D 打印配件</option>
+              <option>电子配件</option>
+              <option>服饰与配件</option>
+              <option>其他</option>
+            </select>
+          </label>
+          <label>平台类目路径
+            <input id="categoryPath" maxlength="512" placeholder="例如 家居用品 > 收纳整理 > 桌面收纳">
+          </label>
+        </div>
+        <div class="listing-subheading"><div><h3>平台属性</h3><p>填写品牌、型号、材质、风格等类目属性。</p></div><button id="addAttributeButton" class="button small-button" type="button">添加属性</button></div>
+        <div id="attributesList" class="attribute-list"></div>
+      </section>
 
-    <section class="erp-panel">
-      <div class="section-heading"><div><h2>3D 打印规格与核价</h2><span>尺寸输入 mm；箱重 50g，缓冲 5g</span></div></div>
-      <div class="erp-fields-grid">
-        <label class="erp-field" for="material">耗材<select id="material" name="material"><option value="PLA"{% if not draft or draft.material == 'PLA' %} selected{% endif %}>PLA</option><option value="PETG"{% if draft and draft.material == 'PETG' %} selected{% endif %}>PETG</option></select></label>
-        <label class="erp-field" for="filament-grams">切片克重（g）<input id="filament-grams" name="filament_grams" type="number" min="0" step="0.01" value="{{ draft.filament_grams if draft and draft.filament_grams is not none else '' }}"></label>
-        <label class="erp-field" for="length-mm">长（mm）<input id="length-mm" name="length_mm" type="number" min="0" step="0.1" value="{{ draft.length_mm if draft and draft.length_mm is not none else '' }}"></label>
-        <label class="erp-field" for="width-mm">宽（mm）<input id="width-mm" name="width_mm" type="number" min="0" step="0.1" value="{{ draft.width_mm if draft and draft.width_mm is not none else '' }}"></label>
-        <label class="erp-field" for="height-mm">高（mm）<input id="height-mm" name="height_mm" type="number" min="0" step="0.1" value="{{ draft.height_mm if draft and draft.height_mm is not none else '' }}"></label>
-        <label class="erp-field" for="purchase-cost">采购 / 耗材底价（元）<input id="purchase-cost" name="purchase_cost" type="number" min="0" step="0.01" value="{{ draft.purchase_cost if draft and draft.purchase_cost is not none else '' }}"></label>
-      </div>
-      <div class="calc-cards" aria-live="polite">
-        <div><span>推荐纸箱</span><strong id="carton-result">10 号半 · 17.5 × 9.5 × 5.75 cm</strong></div>
-        <div><span>总发货重</span><strong id="shipping-weight">输入克重后计算</strong><small>切片重 + 50g 箱重 + 5g 缓冲</small></div>
-        <div><span>供货底价</span><strong id="supply-price">输入底价后计算</strong><small>(底价 + 1.00 包装 + 0.40 物流) × 2.1</small></div>
-      </div>
-      <p id="carton-fit" class="field-hint"></p>
-    </section>
+      <section class="listing-panel" aria-labelledby="skuTitle">
+        <div class="listing-section-heading"><div><span class="listing-step">02</span><div><h2 id="skuTitle">多变体 SKU 规格矩阵</h2><p>每行对应一个可售变体，建议售价按成本公式预填。</p></div></div><button id="addVariantButton" class="button small-button" type="button">＋ 添加变体</button></div>
+        <div class="bulk-toolbar">
+          <span>批量设置</span>
+          <label>售价 ¥ <input id="bulkPrice" type="number" min="0" step="0.01" placeholder="0.00"></label>
+          <button id="applyBulkPrice" class="button small-button" type="button">填充售价</button>
+          <label>库存 <input id="bulkStock" type="number" min="0" step="1" placeholder="0"></label>
+          <button id="applyBulkStock" class="button small-button" type="button">填充库存</button>
+        </div>
+        <div class="listing-table-wrap">
+          <table class="sku-matrix">
+            <thead><tr><th>变体规格名</th><th>变体 SKU 编码</th><th>供货底价（¥）</th><th>建议售价（¥）</th><th>库存数量</th><th>变体图片预览</th><th aria-label="操作"></th></tr></thead>
+            <tbody id="variantRows"></tbody>
+          </table>
+          <div id="emptyVariants" class="empty-inline" hidden>还没有规格变体，点击“添加变体”开始维护。</div>
+        </div>
+        <p class="formula-note">建议售价 =（供货底价 + ¥1.00 包装 + ¥0.40 物流）× 2.1。手动调整后的售价会保留。</p>
+      </section>
+
+      <section class="listing-panel" aria-labelledby="galleryTitle">
+        <div class="listing-section-heading"><div><span class="listing-step">03</span><div><h2 id="galleryTitle">图片画廊</h2><p>主图使用 1:1 白底图，营销图建议 3:4，轮播附图可调整顺序。</p></div></div></div>
+        <div class="image-add-row">
+          <label class="image-url-field">图片地址<input id="imageUrl" type="url" placeholder="https://example.com/product-image.jpg"></label>
+          <label>图片用途<select id="imageRole"><option value="main_white">1:1 白底主图</option><option value="marketing">3:4 营销场景图</option><option value="gallery">轮播附图</option></select></label>
+          <label>绑定 SKU（可选）<input id="imageVariantSku" placeholder="输入变体 SKU 编码"></label>
+          <button id="addImageButton" class="button small-button" type="button">添加图片</button>
+        </div>
+        <div id="imageGallery" class="image-gallery"></div>
+        <p class="listing-hint">图片以 URL 方式管理并在此预览；列表顺序就是轮播顺序。</p>
+      </section>
+
+      <section class="listing-panel" aria-labelledby="logisticsTitle">
+        <div class="listing-section-heading"><div><span class="listing-step">04</span><div><h2 id="logisticsTitle">包装与物流核价</h2><p>尺寸用于匹配现有纸箱，3D 打印商品可用切片重量补充估算。</p></div></div></div>
+        <div class="listing-field-grid listing-packaging-grid">
+          <label>商品类型<select id="productType"><option value="ordinary">普通商品</option><option value="printed_3d">3D 打印商品</option></select></label>
+          <label>耗材类型<select id="material"><option value="PLA">PLA</option><option value="PETG">PETG</option></select></label>
+          <label>长（cm）<input id="lengthCm" type="number" min="0" step="0.01" placeholder="cm"></label>
+          <label>宽（cm）<input id="widthCm" type="number" min="0" step="0.01" placeholder="cm"></label>
+          <label>高（cm）<input id="heightCm" type="number" min="0" step="0.01" placeholder="cm"></label>
+          <label>单件总重（kg）<input id="totalWeightKg" type="number" min="0" step="0.001" placeholder="kg"></label>
+          <label id="slicedWeightField">切片克重（g）<input id="slicedWeightG" type="number" min="0" step="0.01" placeholder="g"></label>
+        </div>
+        <div id="logisticsEstimate" class="logistics-estimate" aria-live="polite"><span class="estimate-icon">◇</span><span>填入商品尺寸后自动匹配纸箱（如 10 号半纸箱），并估算装箱总重。</span></div>
+        <div class="fee-strip"><span>包装费 <strong>¥1.00</strong></span><span>物流费 <strong>¥0.40</strong></span><span>定价倍率 <strong>2.1×</strong></span></div>
+      </section>
+
+      <section class="listing-panel" aria-labelledby="descriptionTitle">
+        <div class="listing-section-heading"><div><span class="listing-step">05</span><div><h2 id="descriptionTitle">卖点与商品详情</h2><p>一行一条核心卖点，同时维护电脑端和手机端描述。</p></div></div></div>
+        <label class="listing-block-label" for="sellingPoints">核心卖点（每行一条）</label>
+        <textarea id="sellingPoints" rows="4" placeholder="轻巧耐用，适合日常使用&#10;简洁设计，方便收纳"></textarea>
+        <div class="listing-field-grid description-grid">
+          <label>电脑端商品详情<textarea id="desktopDescription" rows="9" placeholder="填写电脑端详情文案"></textarea></label>
+          <label>手机端商品详情<textarea id="mobileDescription" rows="9" placeholder="填写手机端详情文案"></textarea></label>
+        </div>
+        <div id="tbcWarning" class="tbc-warning" role="status" hidden>检测到 [TBC] 占位符，请完成内容后再发布。</div>
+      </section>
+      <div class="listing-bottom-actions"><span id="saveStatus" class="save-status" role="status" aria-live="polite">草稿尚未保存</span><button id="saveDraftBottom" class="button primary" type="button">保存为待发布草稿</button></div>
+    </main>
+
+    <aside class="listing-sidebar">
+      <section class="listing-panel sidebar-card"><p class="eyebrow">DRAFT STATUS</p><h2 id="draftName">新建商品草稿</h2><span id="draftStatus" class="draft-status">待保存</span><p id="draftUpdated" class="sidebar-muted">完善信息后保存，草稿会保留在本地数据库。</p>
+        <div class="sidebar-rule"></div><h3>发布接口</h3><button id="pushPlatformButton" class="button sidebar-button" type="button">推送到平台草稿箱</button><button id="pushDianxiaomiButton" class="button sidebar-button" type="button">推送到店小秘采集箱</button><p class="sidebar-muted">接口已预留，连接平台后可启用。</p>
+      </section>
+      <section class="listing-panel sidebar-card"><div class="sidebar-list-heading"><div><p class="eyebrow">SAVED DRAFTS</p><h2>最近草稿</h2></div><button id="refreshDraftsButton" class="text-button" type="button">刷新</button></div><div id="savedDrafts" class="saved-draft-list"><p class="sidebar-muted">正在读取草稿…</p></div></section>
+    </aside>
   </div>
-  <aside class="erp-edit-side">
-    <section class="erp-panel gallery-panel">
-      <div class="section-heading"><div><h2>图片预览</h2><span>来源：最近商品快照</span></div></div>
-      <div class="erp-gallery">
-        {% for image in gallery_images %}<a href="{{ image }}" target="_blank" rel="noreferrer"><img src="{{ image }}" alt="商品图片 {{ loop.index }}" loading="lazy"><small>{% if loop.first %}主图{% else %}实物图 {{ loop.index - 1 }}{% endif %}</small></a>{% else %}<p class="erp-empty">暂无可预览图片。接入 NAS 图库后可在此选择水印主图与实物图。</p>{% endfor %}
-      </div>
-    </section>
-    <section class="erp-panel erp-save-panel">
-      <span class="erp-badge draft">本地草稿</span>
-      <p>保存后仍为草稿，不会推送到平台。</p>
-      <button class="button primary" type="submit">保存待发布草稿</button>
-      <a class="button" href="/commodity-products">返回列表</a>
-      <p id="save-message" class="save-message" role="status" aria-live="polite"></p>
-    </section>
-  </aside>
-</form>
+</div>
 {% endblock %}
-{% block scripts %}<script src="/static/erp.js?v=20261230-1" defer></script>{% endblock %}
+{% block scripts %}<script src="/static/product_edit.js?v=20261230-1" defer></script>{% endblock %}

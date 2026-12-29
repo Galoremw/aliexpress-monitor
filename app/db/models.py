@@ -178,14 +178,57 @@ class Product(Base):
 
 
 class ProductListingDraft(Base):
-    """Locally reviewed listing edits kept separate from monitored source data."""
+    """Channel-ready product listing draft used by the ERP workbench."""
 
     __tablename__ = "product_listing_drafts"
+    __table_args__ = (
+        CheckConstraint(
+            "platform IN ('aliexpress', 'managed')", name="ck_listing_drafts_platform"
+        ),
+        CheckConstraint("status IN ('DRAFT', 'READY')", name="ck_listing_drafts_status"),
+        Index("ix_listing_drafts_updated_at", "updated_at"),
+        Index("ix_listing_drafts_platform_status", "platform", "status"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    product_id: Mapped[int] = mapped_column(
-        ForeignKey("products.id", ondelete="CASCADE"), unique=True, nullable=False
+    product_id: Mapped[int | None] = mapped_column(
+        ForeignKey("products.id", ondelete="SET NULL"), nullable=True
     )
+    platform: Mapped[str] = mapped_column(
+        String(32), default="aliexpress", server_default="aliexpress", nullable=False
+    )
+    store_name: Mapped[str] = mapped_column(
+        String(255), default="", server_default="", nullable=False
+    )
+    title: Mapped[str] = mapped_column(
+        String(512), default="", server_default="", nullable=False
+    )
+    category_path: Mapped[str] = mapped_column(
+        String(512), default="", server_default="", nullable=False
+    )
+    attributes_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    variants_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    images_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    packaging_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    logistics_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    selling_points_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    desktop_description: Mapped[str] = mapped_column(
+        Text, default="", server_default="", nullable=False
+    )
+    mobile_description: Mapped[str] = mapped_column(
+        Text, default="", server_default="", nullable=False
+    )
+    status: Mapped[str] = mapped_column(
+        String(16), default="DRAFT", server_default="DRAFT", nullable=False
+    )
+    platform_push_status: Mapped[str] = mapped_column(
+        String(32), default="not_connected", server_default="not_connected", nullable=False
+    )
+    dianxiaomi_push_status: Mapped[str] = mapped_column(
+        String(32), default="not_connected", server_default="not_connected", nullable=False
+    )
+
+    # Legacy fields retained for backwards compatibility with commodity products
     optimized_title: Mapped[str | None] = mapped_column(String(1024))
     selling_points: Mapped[str | None] = mapped_column(Text)
     description: Mapped[str | None] = mapped_column(Text)
@@ -198,9 +241,40 @@ class ProductListingDraft(Base):
     purchase_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     carton_name: Mapped[str | None] = mapped_column(String(64))
     shipment_weight_g: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
-    status: Mapped[str] = mapped_column(
-        String(16), default="DRAFT", server_default="DRAFT", nullable=False
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
     )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class OnlineListing(Base):
+    """AliExpress managed-fulfillment products shown in the online listings board."""
+
+    __tablename__ = "online_listings"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('SELLING', 'DELISTED', 'PENDING', 'AUDITING', 'REJECTED')",
+            name="ck_online_listings_status",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    store_name: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(512), nullable=False)
+    category_name: Mapped[str | None] = mapped_column(String(128))
+    fulfillment_type: Mapped[str] = mapped_column(
+        String(32), default="国内履约", server_default="国内履约", nullable=False
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), default="SELLING", server_default="SELLING", nullable=False, index=True
+    )
+    image_url: Mapped[str | None] = mapped_column(String(1024))
+    variants_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )

@@ -1,21 +1,381 @@
-"""ERP listing draft and inventory APIs."""
+"""Product listing drafts, online listings, inventory and procurement ERP APIs."""
+
+from __future__ import annotations
 
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
-from typing import Any
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from itertools import permutations
+from typing import Any, Literal
+import unicodedata
 from urllib.parse import parse_qs
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.auth import require_authenticated
-from app.db.models import ErpStock, ErpStockTransaction, Product, ProductListingDraft
+from app.db.models import (
+    CommodityProduct,
+    ErpStock,
+    ErpStockTransaction,
+    InventoryStock,
+    InventoryTransaction,
+    OnlineListing,
+    Product,
+    ProductListingDraft,
+    PurchasingOrder,
+    PurchasingOrderItem,
+    Warehouse,
+)
 from app.db.session import get_db
+from app.services.inventory import search_commodity_products
+from app.services.procurement import receive_purchasing_order
 
 
-router = APIRouter(prefix="/api/erp", dependencies=[Depends(require_authenticated)])
+router = APIRouter(
+    prefix="/api/erp",
+    tags=["ERP"],
+    dependencies=[Depends(require_authenticated)],
+)
+
+listing_drafts_router = APIRouter(
+    prefix="/listing-drafts",
+    tags=["ERP product listing drafts"],
+)
+
+online_listings_router = APIRouter(
+    prefix="/online-listings",
+    tags=["ERP online listings"],
+)
+
+ONLINE_LISTING_STATUSES = ("SELLING", "PENDING", "AUDITING", "REJECTED", "DELISTED")
+
+
+# ---------------------------------------------------------------------------
+# Online Listings Board APIs
+# ---------------------------------------------------------------------------
+
+
+@online_listings_router.get("")
+def list_online_listings(
+    store: str | None = Query(default=None, max_length=128),
+    status_filter: str | None = Query(
+        default=None,
+        alias="status",
+        pattern="^(SELLING|PENDING|AUDITING|REJECTED|DELISTED)$",
+    ),
+    keyword: str | None = Query(default=None, max_length=256),
+    fulfillment_type: str | None = Query(
+        default=None, pattern="^(国内履约|海外备货)$"
+    ),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=100),
+    db: Session = Depends(get_db),
+) -> dict:
+    base_conditions = []
+    if store:
+        base_conditions.append(OnlineListing.store_name == store)
+
+    count_statement = select(OnlineListing.status, func.count()).group_by(OnlineListing.status)
+    if base_conditions:
+        count_statement = count_statement.where(*base_conditions)
+    status_counts = {status: 0 for status in ONLINE_LISTING_STATUSES}
+    status_counts.update(
+        {str(status): int(count) for status, count in db.execute(count_statement)}
+    )
+
+    conditions = list(base_conditions)
+    if status_filter:
+        conditions.append(OnlineListing.status == status_filter)
+    if fulfillment_type:
+        conditions.append(OnlineListing.fulfillment_type == fulfillment_type)
+    if keyword:
+        match = f"%{keyword.strip()}%"
+        conditions.append(
+            or_(
+                OnlineListing.title.ilike(match),
+                OnlineListing.product_id.ilike(match),
+                cast(OnlineListing.variants_json, String).ilike(match),
+            )
+        )
+
+    query = select(OnlineListing)
+    total_query = select(func.count()).select_from(OnlineListing)
+    if conditions:
+        query = query.where(*conditions)
+        total_query = total_query.where(*conditions)
+    total = int(db.scalar(total_query) or 0)
+    listings = db.scalars(
+        query.order_by(OnlineListing.updated_at.desc(), OnlineListing.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    return {
+        "items": [
+            {
+                "id": listing.id,
+                "product_id": listing.product_id,
+                "store_name": listing.store_name,
+                "title": listing.title,
+                "category_name": listing.category_name,
+                "fulfillment_type": listing.fulfillment_type,
+                "status": listing.status,
+                "image_url": listing.image_url,
+                "variants": listing.variants_json,
+                "notes": listing.notes,
+                "created_at": listing.created_at,
+                "updated_at": listing.updated_at,
+            }
+            for listing in listings
+        ],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "status_counts": status_counts,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Listing Workbench & Formula Helpers
+# ---------------------------------------------------------------------------
+
+
+class VariantInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    variant_name: str = Field(default="", max_length=255)
+    sku_code: str = Field(default="", max_length=128)
+    supply_cost: float = Field(default=0, ge=0)
+    suggested_price: float | None = Field(default=None, ge=0)
+    price_manual: bool = False
+    stock: int = Field(default=0, ge=0)
+    image_url: str = Field(default="", max_length=2048)
+
+
+class ListingImageInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    url: str = Field(min_length=1, max_length=2048)
+    role: Literal["main_white", "marketing", "gallery"] = "gallery"
+    order: int = Field(default=0, ge=0)
+    variant_sku: str = Field(default="", max_length=128)
+
+
+class PackagingInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    product_type: Literal["ordinary", "printed_3d"] = "ordinary"
+    length_cm: float | None = Field(default=None, gt=0)
+    width_cm: float | None = Field(default=None, gt=0)
+    height_cm: float | None = Field(default=None, gt=0)
+    total_weight_kg: float | None = Field(default=None, ge=0)
+    material: Literal["PLA", "PETG"] | None = None
+    sliced_weight_g: float | None = Field(default=None, ge=0)
+
+
+class ListingDraftWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    platform: Literal["aliexpress", "managed"] = "aliexpress"
+    store_name: str = Field(default="", max_length=255)
+    title: str = Field(default="", max_length=512)
+    category_path: str = Field(default="", max_length=512)
+    attributes: dict[str, str] = Field(default_factory=dict)
+    variants: list[VariantInput] = Field(default_factory=list, max_length=500)
+    images: list[ListingImageInput] = Field(default_factory=list, max_length=100)
+    packaging: PackagingInput = Field(default_factory=PackagingInput)
+    selling_points: list[str] = Field(default_factory=list, max_length=50)
+    desktop_description: str = Field(default="", max_length=50000)
+    mobile_description: str = Field(default="", max_length=50000)
+    status: Literal["DRAFT", "READY"] = "DRAFT"
+
+
+_CARTONS = (
+    {"name": "12号半纸箱", "length_cm": 13, "width_cm": 8, "height_cm": 5, "weight_g": 30},
+    {"name": "10号半纸箱", "length_cm": 17.5, "width_cm": 9.5, "height_cm": 5.75, "weight_g": 50},
+    {"name": "10号纸箱", "length_cm": 18, "width_cm": 10, "height_cm": 12, "weight_g": 50},
+    {"name": "9号纸箱", "length_cm": 20, "width_cm": 11, "height_cm": 14, "weight_g": 65},
+    {"name": "7号纸箱", "length_cm": 23, "width_cm": 13, "height_cm": 16, "weight_g": 95},
+)
+
+
+def calculate_suggested_price(supply_cost: float | Decimal) -> float:
+    """Approved listing formula: (base cost + CNY 1 + CNY 0.40) * 2.1."""
+    value = (Decimal(str(supply_cost)) + Decimal("1.00") + Decimal("0.40")) * Decimal("2.1")
+    return float(value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def _carton_for(packaging: PackagingInput) -> dict | None:
+    if not all((packaging.length_cm, packaging.width_cm, packaging.height_cm)):
+        return None
+    item_dims = (packaging.length_cm, packaging.width_cm, packaging.height_cm)
+    matches = []
+    for carton in _CARTONS:
+        carton_dims = (carton["length_cm"], carton["width_cm"], carton["height_cm"])
+        if any(all(box >= item for box, item in zip(carton_dims, orientation)) for orientation in permutations(item_dims)):
+            matches.append(carton)
+    return min(matches, key=lambda box: box["length_cm"] * box["width_cm"] * box["height_cm"]) if matches else None
+
+
+def calculate_logistics(packaging_data: dict) -> dict:
+    packaging = PackagingInput.model_validate(packaging_data or {})
+    carton = _carton_for(packaging)
+    product_weight_g = packaging.total_weight_kg * 1000 if packaging.total_weight_kg is not None else None
+    weight_source = "entered_weight"
+    if product_weight_g is None and packaging.product_type == "printed_3d" and packaging.sliced_weight_g is not None:
+        product_weight_g = packaging.sliced_weight_g
+        weight_source = "sliced_weight"
+    result = {
+        "status": "PREDICTED" if carton else "NO_FIT" if all((packaging.length_cm, packaging.width_cm, packaging.height_cm)) else "INCOMPLETE",
+        "carton": None,
+        "product_weight_g": product_weight_g,
+        "predicted_gross_weight_g": None,
+        "box_weight_g": carton["weight_g"] if carton else None,
+        "buffer_weight_g": 5 if carton else None,
+        "weight_source": weight_source if product_weight_g is not None else None,
+    }
+    if carton:
+        result["carton"] = {
+            "name": carton["name"],
+            "length_cm": carton["length_cm"],
+            "width_cm": carton["width_cm"],
+            "height_cm": carton["height_cm"],
+        }
+        if product_weight_g is not None:
+            result["predicted_gross_weight_g"] = round(product_weight_g + carton["weight_g"] + 5, 2)
+    return result
+
+
+def _title_review(title: str) -> dict:
+    punctuation = any(unicodedata.category(character).startswith("P") for character in title)
+    return {
+        "length": len(title),
+        "length_ok": 115 <= len(title) <= 128,
+        "has_punctuation": punctuation,
+        "valid": 115 <= len(title) <= 128 and not punctuation,
+    }
+
+
+def serialize_draft(draft: ProductListingDraft) -> dict:
+    description = "\n".join(
+        [*draft.selling_points_json, draft.desktop_description, draft.mobile_description]
+    )
+    return {
+        "id": draft.id,
+        "platform": draft.platform,
+        "store_name": draft.store_name,
+        "title": draft.title,
+        "title_review": _title_review(draft.title),
+        "category_path": draft.category_path,
+        "attributes": draft.attributes_json,
+        "variants": draft.variants_json,
+        "images": draft.images_json,
+        "packaging": draft.packaging_json,
+        "logistics": draft.logistics_json,
+        "selling_points": draft.selling_points_json,
+        "desktop_description": draft.desktop_description,
+        "mobile_description": draft.mobile_description,
+        "tbc_warning": "[TBC]" in description.upper(),
+        "status": draft.status,
+        "platform_push_status": draft.platform_push_status,
+        "dianxiaomi_push_status": draft.dianxiaomi_push_status,
+        "created_at": draft.created_at,
+        "updated_at": draft.updated_at,
+    }
+
+
+def _apply_payload(draft: ProductListingDraft, payload: ListingDraftWrite) -> None:
+    values = payload.model_dump(mode="json")
+    draft.platform = values["platform"]
+    draft.store_name = values["store_name"]
+    draft.title = values["title"]
+    draft.category_path = values["category_path"]
+    draft.attributes_json = {key.strip(): value.strip() for key, value in values["attributes"].items() if key.strip()}
+    draft.variants_json = [
+        {
+            **variant,
+            "suggested_price": variant["suggested_price"]
+            if variant["price_manual"] and variant["suggested_price"] is not None
+            else calculate_suggested_price(variant["supply_cost"]),
+        }
+        for variant in values["variants"]
+    ]
+    draft.images_json = sorted(values["images"], key=lambda image: image["order"])
+    draft.packaging_json = values["packaging"]
+    draft.logistics_json = calculate_logistics(values["packaging"])
+    draft.selling_points_json = [point.strip() for point in values["selling_points"] if point.strip()]
+    draft.desktop_description = values["desktop_description"]
+    draft.mobile_description = values["mobile_description"]
+    draft.status = values["status"]
+    draft.updated_at = datetime.now(timezone.utc)
+
+
+@listing_drafts_router.get("")
+def list_listing_drafts(
+    limit: int = Query(default=100, ge=1, le=500), db: Session = Depends(get_db)
+) -> list[dict]:
+    drafts = db.scalars(
+        select(ProductListingDraft).order_by(ProductListingDraft.updated_at.desc(), ProductListingDraft.id.desc()).limit(limit)
+    )
+    return [serialize_draft(draft) for draft in drafts]
+
+
+@listing_drafts_router.post("", status_code=status.HTTP_201_CREATED)
+def create_listing_draft(
+    payload: ListingDraftWrite, db: Session = Depends(get_db)
+) -> dict:
+    draft = ProductListingDraft()
+    _apply_payload(draft, payload)
+    db.add(draft)
+    db.commit()
+    db.refresh(draft)
+    return serialize_draft(draft)
+
+
+@listing_drafts_router.get("/{draft_id}")
+def get_listing_draft(draft_id: int, db: Session = Depends(get_db)) -> dict:
+    draft = db.get(ProductListingDraft, draft_id)
+    if draft is None:
+        raise HTTPException(status_code=404, detail="Listing draft not found")
+    return serialize_draft(draft)
+
+
+@listing_drafts_router.put("/{draft_id}")
+def update_listing_draft(
+    draft_id: int, payload: ListingDraftWrite, db: Session = Depends(get_db)
+) -> dict:
+    draft = db.get(ProductListingDraft, draft_id)
+    if draft is None:
+        raise HTTPException(status_code=404, detail="Listing draft not found")
+    _apply_payload(draft, payload)
+    db.commit()
+    db.refresh(draft)
+    return serialize_draft(draft)
+
+
+@listing_drafts_router.post("/{draft_id}/push/platform-draft", status_code=status.HTTP_501_NOT_IMPLEMENTED)
+def push_to_platform_draft_box(draft_id: int, db: Session = Depends(get_db)) -> dict:
+    if db.get(ProductListingDraft, draft_id) is None:
+        raise HTTPException(status_code=404, detail="Listing draft not found")
+    return {"status": "not_connected", "target": "platform_draft_box", "message": "Platform draft API integration is reserved."}
+
+
+@listing_drafts_router.post("/{draft_id}/push/dianxiaomi-collection", status_code=status.HTTP_501_NOT_IMPLEMENTED)
+def push_to_dianxiaomi_collection(draft_id: int, db: Session = Depends(get_db)) -> dict:
+    if db.get(ProductListingDraft, draft_id) is None:
+        raise HTTPException(status_code=404, detail="Listing draft not found")
+    return {"status": "not_connected", "target": "dianxiaomi_collection", "message": "Dianxiaomi collection integration is reserved."}
+
+
+# Mount listing drafts and online listings on router
+router.include_router(listing_drafts_router)
+router.include_router(online_listings_router)
+
+
+# ---------------------------------------------------------------------------
+# Commodity Products, Stocks & Procurement APIs
+# ---------------------------------------------------------------------------
 
 
 class QuickAdjustInput(BaseModel):
@@ -78,6 +438,26 @@ async def _read_update_payload(request: Request) -> dict[str, Any]:
     raise HTTPException(status_code=415, detail="use JSON or URL-encoded form data")
 
 
+@router.get("/products")
+def erp_products(
+    keyword: str | None = Query(default=None, max_length=255),
+    sku: str | None = Query(default=None, max_length=128),
+    product_type: str | None = Query(default=None, pattern="^(SINGLE|BUNDLE)$"),
+    filament_type: str | None = Query(default=None, max_length=128),
+    limit: int = Query(default=250, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> list[dict[str, object]]:
+    products = search_commodity_products(
+        db,
+        keyword=keyword,
+        sku=sku,
+        product_type=product_type,
+        filament_type=filament_type,
+    )
+    return [_product_read(product) for product in products[offset : offset + limit]]
+
+
 @router.post("/products/{product_id}/update")
 async def update_product_listing(
     product_id: int, request: Request, db: Session = Depends(get_db)
@@ -133,6 +513,69 @@ async def update_product_listing(
         "shipment_weight_g": float(draft.shipment_weight_g) if draft.shipment_weight_g is not None else None,
         "status": draft.status,
         "updated_at": draft.updated_at,
+    }
+
+
+@router.get("/stocks")
+def erp_stocks(
+    warehouse_id: int | None = Query(default=None, ge=1),
+    low_stock_only: bool = False,
+    keyword: str | None = Query(default=None, max_length=255),
+    limit: int = Query(default=250, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> list[dict[str, object]]:
+    selected_warehouse = _selected_warehouse_id(db, warehouse_id)
+    statement = select(InventoryStock).options(
+        joinedload(InventoryStock.product), joinedload(InventoryStock.warehouse)
+    )
+    if selected_warehouse is not None:
+        statement = statement.where(InventoryStock.warehouse_id == selected_warehouse)
+    if low_stock_only:
+        statement = statement.where(
+            InventoryStock.available_quantity <= InventoryStock.safety_stock_min
+        )
+    if keyword:
+        pattern = f"%{keyword.strip()}%"
+        statement = statement.join(InventoryStock.product).where(
+            CommodityProduct.sku.ilike(pattern)
+            | CommodityProduct.name_zh.ilike(pattern)
+            | CommodityProduct.name_en.ilike(pattern)
+        )
+    rows = db.scalars(
+        statement.order_by(InventoryStock.available_quantity, InventoryStock.id)
+        .offset(offset)
+        .limit(limit)
+    ).unique()
+    return [_stock_read(stock) for stock in rows]
+
+
+@router.get("/stocks/summary")
+def erp_stock_summary(
+    warehouse_id: int | None = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    selected_warehouse = _selected_warehouse_id(db, warehouse_id)
+    statement = select(
+        func.coalesce(func.sum(InventoryStock.total_quantity), 0),
+        func.coalesce(func.sum(InventoryStock.available_quantity), 0),
+        func.coalesce(func.sum(InventoryStock.reserved_quantity), 0),
+        func.coalesce(func.sum(InventoryStock.in_transit_quantity), 0),
+        func.coalesce(
+            func.sum(InventoryStock.total_quantity * CommodityProduct.cost_price), 0
+        ),
+    ).join(CommodityProduct, CommodityProduct.id == InventoryStock.product_id)
+    if selected_warehouse is not None:
+        statement = statement.where(InventoryStock.warehouse_id == selected_warehouse)
+    total, available, reserved, in_transit, total_value = db.execute(statement).one()
+    return {
+        "warehouse_id": selected_warehouse,
+        "total_quantity": int(total),
+        "available_quantity": int(available),
+        "reserved_quantity": int(reserved),
+        "in_transit_quantity": int(in_transit),
+        "total_value": Decimal(total_value or 0),
+        "currency": "CNY",
     }
 
 
@@ -246,36 +689,29 @@ def serialize_transaction(transaction: ErpStockTransaction) -> dict[str, Any]:
     }
 
 
-from fastapi import Query
-from sqlalchemy.orm import joinedload, selectinload
-from app.db.models import PurchasingOrder, PurchasingOrderItem
-from app.services.procurement import receive_purchasing_order
+@router.get("/transactions")
+def erp_transactions(
+    warehouse_id: int | None = Query(default=None, ge=1),
+    product_id: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=250, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> list[dict[str, object]]:
+    selected_warehouse = _selected_warehouse_id(db, warehouse_id)
+    statement = select(InventoryTransaction).options(
+        joinedload(InventoryTransaction.product), joinedload(InventoryTransaction.warehouse)
+    )
+    if selected_warehouse is not None:
+        statement = statement.where(InventoryTransaction.warehouse_id == selected_warehouse)
+    if product_id is not None:
+        statement = statement.where(InventoryTransaction.product_id == product_id)
+    rows = db.scalars(
+        statement.order_by(InventoryTransaction.created_at.desc(), InventoryTransaction.id.desc())
+        .offset(offset)
+        .limit(limit)
+    ).unique()
+    return [_transaction_read(row) for row in rows]
 
-def _order_read(order: PurchasingOrder) -> dict[str, object]:
-    return {
-        "id": order.id,
-        "po_number": order.po_number,
-        "supplier_name": order.supplier_name,
-        "source_platform": order.source_platform,
-        "target_warehouse_id": order.target_warehouse_id,
-        "target_warehouse_code": order.target_warehouse.code if order.target_warehouse else None,
-        "status": order.status,
-        "total_amount": float(order.total_amount),
-        "shipping_fee": float(order.shipping_fee),
-        "external_order_id": order.external_order_id,
-        "tracking_number": order.tracking_number,
-        "carrier_name": order.carrier_name,
-        "created_at": order.created_at,
-        "items": [
-            {
-                "id": item.id,
-                "product_id": item.product_id,
-                "quantity": item.quantity_ordered,
-                "unit_price": float(item.unit_price),
-            }
-            for item in order.items
-        ],
-    }
 
 @router.get("/procurement/orders")
 def erp_procurement_orders(
@@ -286,7 +722,7 @@ def erp_procurement_orders(
 ) -> list[dict[str, object]]:
     statement = select(PurchasingOrder).options(
         joinedload(PurchasingOrder.target_warehouse),
-        selectinload(PurchasingOrder.items),
+        selectinload(PurchasingOrder.items).joinedload(PurchasingOrderItem.product),
     )
     if status_filter:
         statement = statement.where(PurchasingOrder.status == status_filter)
@@ -296,6 +732,7 @@ def erp_procurement_orders(
         .limit(limit)
     ).all()
     return [_order_read(order) for order in orders]
+
 
 @router.post("/procurement/orders/{po_id}/receive")
 def erp_receive_procurement_order(po_id: int, db: Session = Depends(get_db)) -> dict[str, object]:
@@ -313,3 +750,116 @@ def erp_receive_procurement_order(po_id: int, db: Session = Depends(get_db)) -> 
         raise
     db.refresh(order)
     return {"ok": True, "order": _order_read(order)}
+
+
+def _selected_warehouse_id(db: Session, warehouse_id: int | None) -> int | None:
+    if warehouse_id is not None:
+        warehouse = db.get(Warehouse, warehouse_id)
+        if warehouse is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="warehouse not found")
+        return warehouse.id
+    return db.scalar(
+        select(Warehouse.id).where(Warehouse.is_default.is_(True)).order_by(Warehouse.id).limit(1)
+    )
+
+
+def _product_read(product: CommodityProduct) -> dict[str, object]:
+    return {
+        "id": product.id,
+        "sku": product.sku,
+        "name_zh": product.name_zh,
+        "name_en": product.name_en,
+        "product_type": product.product_type,
+        "cost_price": product.cost_price,
+        "length_mm": product.length_mm,
+        "width_mm": product.width_mm,
+        "height_mm": product.height_mm,
+        "net_weight_g": product.net_weight_g,
+        "filament_type": product.filament_type,
+        "sliced_weight_g": product.sliced_weight_g,
+        "print_duration_minutes": product.print_duration_minutes,
+        "carton_model": product.carton_model,
+        "suggested_shipping_weight_g": product.suggested_shipping_weight_g,
+        "nas_directory_unc": product.nas_directory_unc,
+        "nas_archived": bool(product.nas_directory_unc),
+        "model_3mf_filename": product.model_3mf_filename,
+        "gallery_json": product.gallery_json,
+        "source_channel": product.source_channel,
+    }
+
+
+def _stock_read(stock: InventoryStock) -> dict[str, object]:
+    return {
+        "id": stock.id,
+        "warehouse_id": stock.warehouse_id,
+        "warehouse_name": stock.warehouse.name,
+        "product_id": stock.product_id,
+        "sku": stock.product.sku,
+        "product_name": stock.product.name_zh,
+        "total_quantity": stock.total_quantity,
+        "reserved_quantity": stock.reserved_quantity,
+        "available_quantity": stock.available_quantity,
+        "in_transit_quantity": stock.in_transit_quantity,
+        "safety_stock_min": stock.safety_stock_min,
+        "below_safety_stock": stock.available_quantity <= stock.safety_stock_min,
+        "cost_price": stock.product.cost_price,
+        "location_id": stock.location_id,
+    }
+
+
+def _transaction_read(row: InventoryTransaction) -> dict[str, object]:
+    return {
+        "id": row.id,
+        "product_id": row.product_id,
+        "sku": row.product.sku,
+        "product_name": row.product.name_zh,
+        "warehouse_id": row.warehouse_id,
+        "warehouse_name": row.warehouse.name,
+        "location_id": row.location_id,
+        "transaction_type": row.transaction_type,
+        "quantity_change": row.quantity_change,
+        "quantity_before": row.quantity_before,
+        "quantity_after": row.quantity_after,
+        "unit_cost": row.unit_cost,
+        "reference_no": row.reference_no,
+        "remarks": row.remarks,
+        "operator_name": row.operator_name,
+        "created_at": row.created_at,
+    }
+
+
+def _order_read(order: PurchasingOrder) -> dict[str, object]:
+    return {
+        "id": order.id,
+        "po_number": order.po_number,
+        "supplier_name": order.supplier_name,
+        "source_platform": order.source_platform,
+        "warehouse_id": order.target_warehouse_id,
+        "warehouse_name": order.target_warehouse.name if order.target_warehouse else None,
+        "status": order.status,
+        "total_amount": order.total_amount,
+        "shipping_fee": order.shipping_fee,
+        "procurement_total": order.total_amount + order.shipping_fee,
+        "external_order_id": order.external_order_id,
+        "order_1688_no": order.external_order_id,
+        "tracking_number": order.tracking_number,
+        "carrier_name": order.carrier_name,
+        "operator": order.operator,
+        "note": order.note,
+        "created_at": order.created_at,
+        "items": [
+            {
+                "id": item.id,
+                "product_id": item.product_id,
+                "sku": item.product.sku if item.product else None,
+                "product_name": item.product.name_zh if item.product else None,
+                "supplier_sku_title": item.supplier_sku_title,
+                "supplier_product_url": item.supplier_product_url,
+                "quantity_ordered": item.quantity_ordered,
+                "quantity_received": item.quantity_received,
+                "unit_price": item.unit_price,
+                "line_total": item.unit_price * item.quantity_ordered,
+            }
+            for item in order.items
+        ],
+    }

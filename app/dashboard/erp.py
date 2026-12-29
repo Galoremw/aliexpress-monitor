@@ -20,6 +20,10 @@ from app.db.models import (
     PurchasingOrder,
 )
 from app.db.session import get_db
+from app.services.online_listings_seed import (
+    ONLINE_LISTING_STORES,
+    ensure_online_listing_seed,
+)
 from app.services.product_presentation import clean_product_title, product_image_url
 
 router = APIRouter(include_in_schema=False, dependencies=[Depends(require_page_auth)])
@@ -133,6 +137,30 @@ def product_edit_page(
             "source_title": clean_product_title(product.title) or product.aliexpress_product_id,
             "gallery_images": _product_images(db, product_id),
         },
+    )
+
+
+@router.get("/product-edit", response_class=HTMLResponse)
+@router.get("/product-edit/{draft_id}", response_class=HTMLResponse)
+def product_listing_workbench(
+    request: Request, draft_id: int | None = None
+) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request,
+        "product_edit.html",
+        {"request": request, "draft_id": draft_id},
+    )
+
+
+@router.get("/online-listings", response_class=HTMLResponse)
+def online_listings_page(
+    request: Request, db: Session = Depends(get_db)
+) -> HTMLResponse:
+    ensure_online_listing_seed(db)
+    return templates.TemplateResponse(
+        request,
+        "online_listings.html",
+        {"request": request, "stores": ONLINE_LISTING_STORES},
     )
 
 
