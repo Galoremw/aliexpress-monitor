@@ -14,7 +14,21 @@ templates = Jinja2Templates(directory="app/templates")
 
 @router.get("/commodity-products", response_class=HTMLResponse)
 def commodity_products_page(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
-    products = db.scalars(select(CommodityProduct).order_by(CommodityProduct.sku)).all()
+    products_raw = db.scalars(select(CommodityProduct).order_by(CommodityProduct.sku)).all()
+    products = []
+    for p in products_raw:
+        products.append({
+            "sku": p.sku,
+            "title_cn": p.name_zh or p.sku,
+            "material_type": p.filament_type or "PLA",
+            "slice_weight_g": float(p.sliced_weight_g) if p.sliced_weight_g else None,
+            "length_cm": float(p.length_mm / 10) if p.length_mm else None,
+            "width_cm": float(p.width_mm / 10) if p.width_mm else None,
+            "height_cm": float(p.height_mm / 10) if p.height_mm else None,
+            "box_model": "10号半 (17.5*9.5*5.75cm)",
+            "cost_price": float(p.cost_price or 6.0),
+        })
+
     return templates.TemplateResponse(
         request,
         "commodity_products.html",
@@ -33,21 +47,21 @@ def inventory_page(request: Request, db: Session = Depends(get_db)) -> HTMLRespo
     total_value = 0.0
 
     for s in stocks_raw:
-        total_on_hand += s.quantity_total
-        total_reserved += s.quantity_reserved
-        total_available += s.quantity_available
-        total_in_transit += s.quantity_in_transit
+        total_on_hand += s.total_quantity
+        total_reserved += s.reserved_quantity
+        total_available += s.available_quantity
+        total_in_transit += s.in_transit_quantity
         cost = float(s.product.cost_price or 6.0) if s.product else 6.0
-        total_value += s.quantity_total * cost
+        total_value += s.total_quantity * cost
         stocks.append({
             "sku": s.product.sku if s.product else "UNKNOWN",
-            "title_cn": s.product.title_cn if s.product else "",
+            "title_cn": s.product.name_zh if s.product else "",
             "shelf_code": s.location.shelf_code if s.location else "A-01-01",
-            "quantity_total": s.quantity_total,
-            "quantity_reserved": s.quantity_reserved,
-            "quantity_available": s.quantity_available,
-            "quantity_in_transit": s.quantity_in_transit,
-            "min_safety_stock": s.min_safety_stock,
+            "quantity_total": s.total_quantity,
+            "quantity_reserved": s.reserved_quantity,
+            "quantity_available": s.available_quantity,
+            "quantity_in_transit": s.in_transit_quantity,
+            "min_safety_stock": s.safety_stock_min,
         })
 
     summary = {
