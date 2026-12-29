@@ -1,0 +1,104 @@
+﻿{% extends "base.html" %}
+{% block title %}采购管理 · AliExpress 竞品监控{% endblock %}
+{% block styles %}
+<style>
+  .erp-table { width: 100%; border-collapse: collapse; margin-top: 1.5rem; background: var(--bg-surface, #fff); border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+  .erp-table th, .erp-table td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border-color, #e5e7eb); font-size: 14px; }
+  .erp-table th { background: var(--bg-muted, #f9fafb); font-weight: 600; color: var(--text-muted, #4b5563); }
+  .badge { display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; }
+  .badge-unpaid { background: #fee2e2; color: #b91c1c; }
+  .badge-transit { background: #dbeafe; color: #1e40af; }
+  .badge-completed { background: #dcfce7; color: #15803d; }
+  .btn-receive { background: #2563eb; color: #fff; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: 500; }
+  .btn-receive:hover { background: #1d4ed8; }
+</style>
+{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">PROCUREMENT WORKBENCH</p>
+    <h1>采购管理 (1688 待到货跟踪)</h1>
+    <p>管理 1688 货源下单、物流运单跟踪及仓库验货收货。到货后一键确认，自动核减在途并增加在库实存。</p>
+  </div>
+</section>
+
+<table class="erp-table">
+  <thead>
+    <tr>
+      <th>采购单号</th>
+      <th>1688 供应商</th>
+      <th>采购商品明细</th>
+      <th>采购总数</th>
+      <th>实付金额</th>
+      <th>物流与快递单号</th>
+      <th>采购单状态</th>
+      <th>收货入库操作</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for po in orders %}
+    <tr>
+      <td><strong>{{ po.po_number }}</strong></td>
+      <td>{{ po.supplier_name }}</td>
+      <td>
+        {% for item in po.items %}
+        <div>• {{ item.sku }}: {{ item.quantity }} 件 @ ¥{{ "%.2f"|format(item.unit_price) }}</div>
+        {% endfor %}
+      </td>
+      <td><strong>{{ po.total_quantity }}</strong> 件</td>
+      <td>¥{{ "%.2f"|format(po.total_amount) }}</td>
+      <td>
+        {% if po.tracking_number %}
+        <div>{{ po.carrier_name or "快递" }}: <code>{{ po.tracking_number }}</code></div>
+        {% else %}
+        <span style="color: #9ca3af;">尚未发货</span>
+        {% endif %}
+      </td>
+      <td>
+        {% if po.status == "pending_arrival" %}
+        <span class="badge badge-transit">🚚 待到货 (在途中)</span>
+        {% elif po.status == "completed" %}
+        <span class="badge badge-completed">✓ 已收货入库</span>
+        {% elif po.status == "ordered_unpaid" %}
+        <span class="badge badge-unpaid">待付款</span>
+        {% else %}
+        <span class="badge" style="background: #f3f4f6; color: #4b5563;">{{ po.status }}</span>
+        {% endif %}
+      </td>
+      <td>
+        {% if po.status == "pending_arrival" %}
+        <button class="btn-receive" onclick="receiveOrder({{ po.id }})">确认收货入库</button>
+        {% else %}
+        <span style="color: #9ca3af; font-size: 13px;">已归档</span>
+        {% endif %}
+      </td>
+    </tr>
+    {% else %}
+    <tr>
+      <td colspan="8" style="text-align: center; color: #9ca3af; padding: 2rem;">当前暂无在途采购单，库存充足。</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<script>
+async function receiveOrder(poId) {
+  if (!confirm("确认该批次包裹已送达塘厦仓库并完成验货？确认后将自动转入在库实存。")) return;
+  try {
+    const res = await fetch(`/api/erp/procurement/orders/${poId}/receive`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" }
+    });
+    if (res.ok) {
+      alert("收货成功！已自动扣减在途库存并增加塘厦仓可用库存。");
+      location.reload();
+    } else {
+      const err = await res.json();
+      alert("收货失败：" + (err.detail || "网络错误"));
+    }
+  } catch (e) {
+    alert("操作异常：" + e.message);
+  }
+}
+</script>
+{% endblock %}

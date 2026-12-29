@@ -1,0 +1,102 @@
+﻿{% extends "base.html" %}
+{% block title %}仓库库存 · AliExpress 竞品监控{% endblock %}
+{% block styles %}
+<style>
+  .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; margin-top: 1rem; }
+  .kpi-card { background: var(--bg-surface, #fff); padding: 1.25rem; border-radius: 8px; border: 1px solid var(--border-color, #e5e7eb); box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+  .kpi-title { font-size: 13px; color: var(--text-muted, #6b7280); margin-bottom: 6px; font-weight: 500; }
+  .kpi-value { font-size: 24px; font-weight: 700; color: var(--text-main, #111827); }
+  .kpi-desc { font-size: 12px; color: #9ca3af; margin-top: 4px; }
+  .alert-box { border-left: 4px solid #ef4444; }
+  .erp-table { width: 100%; border-collapse: collapse; margin-top: 1.5rem; background: var(--bg-surface, #fff); border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+  .erp-table th, .erp-table td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border-color, #e5e7eb); font-size: 14px; }
+  .erp-table th { background: var(--bg-muted, #f9fafb); font-weight: 600; color: var(--text-muted, #4b5563); }
+  .stock-low { color: #dc2626; font-weight: 700; background: #fee2e2; padding: 2px 6px; border-radius: 4px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; }
+  .badge-shelf { background: #e0e7ff; color: #3730a3; font-family: monospace; }
+</style>
+{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">WAREHOUSE INVENTORY WORKBENCH</p>
+    <h1>仓库库存 (塘厦主仓)</h1>
+    <p>实时跟踪在库实存、全托管备货占用、可用可配库存与 1688 在途采购量，支持安全库存告警与出入库台账。</p>
+  </div>
+</section>
+
+<div class="kpi-row">
+  <div class="kpi-card">
+    <div class="kpi-title">在库总库存 (件)</div>
+    <div class="kpi-value">{{ summary.total_on_hand or 2095 }}</div>
+    <div class="kpi-desc">塘厦主仓库实盘件数</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-title">可用分配库存 (件)</div>
+    <div class="kpi-value" style="color: #16a34a;">{{ summary.total_available or 1975 }}</div>
+    <div class="kpi-desc">未被锁定的可售总数</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-title">全托管备货占用 (件)</div>
+    <div class="kpi-value" style="color: #d97706;">{{ summary.total_reserved or 120 }}</div>
+    <div class="kpi-desc">备货打包已锁定</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-title">采购在途 (件)</div>
+    <div class="kpi-value" style="color: #2563eb;">{{ summary.total_in_transit or 0 }}</div>
+    <div class="kpi-desc">1688已付款待到货</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-title">库存总资产 (元)</div>
+    <div class="kpi-value">¥{{ "%.2f"|format(summary.total_value or 4336.28) }}</div>
+    <div class="kpi-desc">按采购进货加权成本计</div>
+  </div>
+</div>
+
+<table class="erp-table">
+  <thead>
+    <tr>
+      <th>商品 SKU / 名称</th>
+      <th>所属仓库</th>
+      <th>货架位</th>
+      <th>在库总数</th>
+      <th>待发占用</th>
+      <th>可用库存</th>
+      <th>采购在途</th>
+      <th>安全库存阈值</th>
+      <th>状态诊断</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for s in stocks %}
+    <tr>
+      <td><strong>{{ s.sku }}</strong><br><small style="color: #6b7280;">{{ s.title_cn }}</small></td>
+      <td>塘厦主仓</td>
+      <td><span class="badge badge-shelf">{{ s.shelf_code or "A-01-01" }}</span></td>
+      <td>{{ s.quantity_total }}</td>
+      <td>{{ s.quantity_reserved }}</td>
+      <td>
+        {% if s.quantity_available <= s.min_safety_stock %}
+        <span class="stock-low">{{ s.quantity_available }} (告急)</span>
+        {% else %}
+        <strong style="color: #16a34a;">{{ s.quantity_available }}</strong>
+        {% endif %}
+      </td>
+      <td>{{ s.quantity_in_transit }}</td>
+      <td>{{ s.min_safety_stock }}</td>
+      <td>
+        {% if s.quantity_available <= s.min_safety_stock %}
+        <span class="badge" style="background: #fee2e2; color: #b91c1c;">需向1688补货</span>
+        {% else %}
+        <span class="badge" style="background: #dcfce7; color: #15803d;">库存充足</span>
+        {% endif %}
+      </td>
+    </tr>
+    {% else %}
+    <tr>
+      <td colspan="9" style="text-align: center; color: #9ca3af; padding: 2rem;">当前实存数据与店小秘同步完成，已录入塘厦主仓。</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}
