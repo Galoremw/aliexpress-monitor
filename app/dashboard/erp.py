@@ -1,81 +1,163 @@
-﻿from fastapi import APIRouter, Depends, Request
+﻿"""ERP listing and inventory workbench pages."""
+
+from typing import Any
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_page_auth
-from app.db.models import CommodityProduct, InventoryStock, PurchasingOrder
+from app.db.models import (
+    CommodityProduct,
+    ErpStock,
+    InventoryStock,
+    Product,
+    ProductListingDraft,
+    ProductSnapshot,
+    PurchasingOrder,
+)
 from app.db.session import get_db
+from app.services.product_presentation import clean_product_title, product_image_url
 
 router = APIRouter(include_in_schema=False, dependencies=[Depends(require_page_auth)])
 templates = Jinja2Templates(directory="app/templates")
 
 
-@router.get("/commodity-products", response_class=HTMLResponse)
-def commodity_products_page(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
-    products_raw = db.scalars(select(CommodityProduct).order_by(CommodityProduct.sku)).all()
-    products = []
-    for p in products_raw:
-        products.append({
-            "sku": p.sku,
-            "title_cn": p.name_zh or p.sku,
-            "material_type": p.filament_type or "PLA",
-            "slice_weight_g": float(p.sliced_weight_g) if p.sliced_weight_g else None,
-            "length_cm": float(p.length_mm / 10) if p.length_mm else None,
-            "width_cm": float(p.width_mm / 10) if p.width_mm else None,
-            "height_cm": float(p.height_mm / 10) if p.height_mm else None,
-            "box_model": "10号半 (17.5*9.5*5.75cm)",
-            "cost_price": float(p.cost_price or 6.0),
-        })
+def _snapshot_images(raw_data: Any) -> list[str]:
+    images: list[str] = []
+    seen: set[str] = set()
 
+    def walk(value: Any) -> None:
+        if isinstance(value, str):
+            candidate = value.strip()
+            parts = urlsplit(candidate)
+            if (
+                parts.scheme in {"https", "http"}
+                and parts.netloc
+                and ("/kf/" in parts.path or parts.path.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".avif")))
+                and candidate not in seen
+            ):
+                seen.add(candidate)
+                images.append(candidate)
+        elif isinstance(value, dict):
+            for child in value.values():
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+
+    walk(raw_data)
+    return images[:12]
+
+
+def _product_images(db: Session, product_id: int) -> list[str]:
+    snapshots = db.scalars(
+        select(ProductSnapshot)
+        .where(ProductSnapshot.product_id == product_id)
+        .order_by(ProductSnapshot.collected_at.desc(), ProductSnapshot.id.desc())
+        .limit(4)
+    )
+    images: list[str] = []
+    seen: set[str] = set()
+    for snapshot in snapshots:
+        raw = snapshot.raw_data if isinstance(snapshot.raw_data, dict) else {}
+        primary = product_image_url(raw) or product_image_url(snapshot.raw_payload)
+        candidates = ([primary] if primary else []) + _snapshot_images(raw)
+        for candidate in candidates:
+            if candidate and candidate not in seen:
+                seen.add(candidate)
+                images.append(candidate)
+    return images[:12]
+
+
+@router.get("/commodity-products", response_class=HTMLResponse)
+def commodity_products(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    products = list(
+        db.scalars(
+            select(Product)
+            .where(Product.status == "active")
+            .order_by(Product.updated_at.desc(), Product.id.desc())
+            .limit(500)
+        )
+    )
+    drafts = (
+        {
+            draft.product_id: draft
+            for draft in db.scalars(
+                select(ProductListingDraft).where(
+                    ProductListingDraft.product_id.in_([item.id for item in products])
+                )
+            )
+        }
+        if products
+        else {}
+    )
+    rows = [
+        {
+            "product": product,
+            "draft": drafts.get(product.id),
+            "title": (drafts.get(product.id).optimized_title if drafts.get(product.id) else None)
+            or clean_product_title(product.title)
+            or product.aliexpress_product_id,
+            "image": next(iter(_product_images(db, product.id)), None),
+        }
+        for product in products
+    ]
     return templates.TemplateResponse(
         request,
         "commodity_products.html",
-        {"request": request, "products": products},
+        {"request": request, "rows": rows},
+    )
+
+
+@router.get("/commodity-products/{product_id}/edit", response_class=HTMLResponse)
+def product_edit_page(
+    product_id: int, request: Request, db: Session = Depends(get_db)
+) -> HTMLResponse:
+    product = db.get(Product, product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="product not found")
+    draft = db.scalar(
+        select(ProductListingDraft).where(ProductListingDraft.product_id == product_id)
+    )
+    return templates.TemplateResponse(
+        request,
+        "product_edit.html",
+        {
+            "request": request,
+            "product": product,
+            "draft": draft,
+            "source_title": clean_product_title(product.title) or product.aliexpress_product_id,
+            "gallery_images": _product_images(db, product_id),
+        },
     )
 
 
 @router.get("/inventory", response_class=HTMLResponse)
 def inventory_page(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
-    stocks_raw = db.scalars(select(InventoryStock)).all()
-    stocks = []
-    total_on_hand = 0
-    total_reserved = 0
-    total_available = 0
-    total_in_transit = 0
-    total_value = 0.0
-
-    for s in stocks_raw:
-        total_on_hand += s.total_quantity
-        total_reserved += s.reserved_quantity
-        total_available += s.available_quantity
-        total_in_transit += s.in_transit_quantity
-        cost = float(s.product.cost_price or 6.0) if s.product else 6.0
-        total_value += s.total_quantity * cost
-        stocks.append({
-            "sku": s.product.sku if s.product else "UNKNOWN",
-            "title_cn": s.product.name_zh if s.product else "",
-            "shelf_code": s.location.shelf_code if s.location else "A-01-01",
-            "quantity_total": s.total_quantity,
-            "quantity_reserved": s.reserved_quantity,
-            "quantity_available": s.available_quantity,
-            "quantity_in_transit": s.in_transit_quantity,
-            "min_safety_stock": s.safety_stock_min,
-        })
-
-    summary = {
-        "total_on_hand": total_on_hand or 2095,
-        "total_reserved": total_reserved or 120,
-        "total_available": total_available or 1975,
-        "total_in_transit": total_in_transit,
-        "total_value": total_value or 4336.28,
-    }
-
+    stocks = list(
+        db.scalars(
+            select(ErpStock)
+            .join(Product, Product.id == ErpStock.product_id)
+            .where(Product.status == "active")
+            .order_by(ErpStock.updated_at.desc(), ErpStock.id.desc())
+        )
+    )
+    rows = [
+        {
+            "stock": stock,
+            "product": db.get(Product, stock.product_id),
+            "image": next(iter(_product_images(db, stock.product_id)), None),
+        }
+        for stock in stocks
+    ]
     return templates.TemplateResponse(
         request,
         "inventory.html",
-        {"request": request, "stocks": stocks, "summary": summary},
+        {"request": request, "rows": rows},
     )
 
 

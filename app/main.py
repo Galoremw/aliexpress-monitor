@@ -1,4 +1,5 @@
-﻿from contextlib import asynccontextmanager
+﻿﻿from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,11 +12,13 @@ from app.api.reviews import router as reviews_router
 from app.api.auth import router as auth_router
 from app.api.pricing import router as pricing_router
 from app.api.erp import router as erp_router
+from app.api.erp import router as erp_api_router
 from app.core.config import get_settings
 from app.db.session import get_session_factory
 from app.core.auth import ensure_bootstrap_admin
 from app.scheduler import create_scheduler
 from app.dashboard.router import router as dashboard_router
+from app.dashboard.pricing import router as pricing_page_router
 from app.dashboard.pricing import router as pricing_page_router
 from app.dashboard.erp import router as erp_page_router
 
@@ -70,6 +73,9 @@ app.include_router(pricing_router)
 app.include_router(erp_router)
 app.include_router(pricing_page_router)
 app.include_router(erp_page_router)
+app.include_router(pricing_page_router)
+app.include_router(erp_page_router)
+app.include_router(erp_api_router)
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 

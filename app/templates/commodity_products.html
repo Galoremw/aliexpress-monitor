@@ -1,79 +1,32 @@
-﻿{% extends "base.html" %}
-{% block title %}商品中台 · AliExpress 竞品监控{% endblock %}
-{% block styles %}
-<style>
-  .erp-table { width: 100%; border-collapse: collapse; margin-top: 1rem; background: var(--bg-surface, #fff); border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
-  .erp-table th, .erp-table td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border-color, #e5e7eb); font-size: 14px; }
-  .erp-table th { background: var(--bg-muted, #f9fafb); font-weight: 600; color: var(--text-muted, #4b5563); }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; }
-  .badge-pla { background: #dbeafe; color: #1e40af; }
-  .badge-petg { background: #fef3c7; color: #92400e; }
-  .badge-active { background: #dcfce7; color: #166534; }
-  .badge-nas { background: #f3e8ff; color: #6b21a8; font-family: monospace; font-size: 11px; }
-  .search-bar { display: flex; gap: 10px; margin-top: 1rem; }
-  .search-input { flex: 1; max-width: 360px; padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; }
-</style>
-{% endblock %}
+{% extends "base.html" %}
+{% block title %}商品编辑工作台{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/erp.css?v=20261230-1">{% endblock %}
 {% block content %}
-<section class="page-heading">
-  <div>
-    <p class="eyebrow">COMMODITY PRODUCTS WORKBENCH</p>
-    <h1>商品中台 (3D 原生规格)</h1>
-    <p>统一管理全量本地 SKU、3D 切片克重、耗材类型、纸箱包装规格及 NAS 归档路径，直接对接速卖通刊登。</p>
+<section class="page-heading erp-heading">
+  <div><p class="eyebrow">LISTING WORKBENCH</p><h1>商品编辑工作台</h1><p>优化标题、卖点与 3D 规格，保存为待人工审核的本地草稿。</p></div>
+  <a class="button" href="/inventory">打开库存工作台</a>
+</section>
+<section class="erp-panel">
+  <div class="section-heading"><div><h2>商品列表</h2><span>{{ rows|length }} 个在管商品</span></div></div>
+  <div class="table-wrap">
+    <table class="erp-product-table">
+      <thead><tr><th>商品</th><th>来源</th><th>编辑状态</th><th class="actions-cell">操作</th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td><div class="erp-product-cell">
+            {% if row.image %}<img class="erp-thumb" src="{{ row.image }}" alt="商品主图" loading="lazy">{% else %}<span class="erp-thumb erp-thumb-empty">无图</span>{% endif %}
+            <div><strong>{{ row.title }}</strong><small>ID {{ row.product.aliexpress_product_id }}</small></div>
+          </div></td>
+          <td><a href="{{ row.product.url }}" target="_blank" rel="noreferrer">打开来源 ↗</a></td>
+          <td>{% if row.draft %}<span class="erp-badge draft">本地草稿</span>{% else %}<span class="erp-badge">未编辑</span>{% endif %}</td>
+          <td class="actions-cell"><a class="button primary compact" href="/commodity-products/{{ row.product.id }}/edit">编辑 / AI优化</a></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="erp-empty">还没有可编辑商品，请先在监控台添加商品。</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
 </section>
-
-<div class="search-bar">
-  <input type="text" id="skuSearch" class="search-input" placeholder="输入 SKU 或关键词搜索..." onkeyup="filterTable()">
-</div>
-
-<table class="erp-table" id="productsTable">
-  <thead>
-    <tr>
-      <th>SKU / 商品标识</th>
-      <th>商品名称</th>
-      <th>3D 打印材质</th>
-      <th>切片克重</th>
-      <th>外形尺寸 (mm)</th>
-      <th>匹配纸箱</th>
-      <th>成本 / 建议供货价</th>
-      <th>NAS 归档状态</th>
-    </tr>
-  </thead>
-  <tbody>
-    {% for p in products %}
-    <tr>
-      <td><strong>{{ p.sku }}</strong></td>
-      <td>{{ p.title_cn }}</td>
-      <td>
-        {% if p.material_type == "PETG" %}
-        <span class="badge badge-petg">PETG</span>
-        {% else %}
-        <span class="badge badge-pla">PLA</span>
-        {% endif %}
-      </td>
-      <td>{{ p.slice_weight_g or "-" }} g</td>
-      <td>{{ p.length_cm * 10 if p.length_cm else "-" }} × {{ p.width_cm * 10 if p.width_cm else "-" }} × {{ p.height_cm * 10 if p.height_cm else "-" }}</td>
-      <td>{{ p.box_model or "10号半 (17.5*9.5*5.75cm)" }}</td>
-      <td>¥{{ "%.2f"|format(p.cost_price or 6.0) }} / ¥{{ "%.2f"|format((p.cost_price or 6.0) * 2.1) }}</td>
-      <td><span class="badge badge-nas">已归档 3MF & 6图</span></td>
-    </tr>
-    {% else %}
-    <tr>
-      <td colspan="8" style="text-align: center; color: #9ca3af; padding: 2rem;">暂无商品数据，可运行 scripts/seed_inventory_data.py 从 NAS 自动录入。</td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
-
-<script>
-function filterTable() {
-  const query = document.getElementById("skuSearch").value.toLowerCase();
-  const rows = document.querySelectorAll("#productsTable tbody tr");
-  rows.forEach(row => {
-    const text = row.innerText.toLowerCase();
-    row.style.display = text.includes(query) ? "" : "none";
-  });
-}
-</script>
 {% endblock %}

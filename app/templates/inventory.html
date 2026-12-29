@@ -1,102 +1,62 @@
-﻿{% extends "base.html" %}
-{% block title %}仓库库存 · AliExpress 竞品监控{% endblock %}
-{% block styles %}
-<style>
-  .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; margin-top: 1rem; }
-  .kpi-card { background: var(--bg-surface, #fff); padding: 1.25rem; border-radius: 8px; border: 1px solid var(--border-color, #e5e7eb); box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
-  .kpi-title { font-size: 13px; color: var(--text-muted, #6b7280); margin-bottom: 6px; font-weight: 500; }
-  .kpi-value { font-size: 24px; font-weight: 700; color: var(--text-main, #111827); }
-  .kpi-desc { font-size: 12px; color: #9ca3af; margin-top: 4px; }
-  .alert-box { border-left: 4px solid #ef4444; }
-  .erp-table { width: 100%; border-collapse: collapse; margin-top: 1.5rem; background: var(--bg-surface, #fff); border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
-  .erp-table th, .erp-table td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border-color, #e5e7eb); font-size: 14px; }
-  .erp-table th { background: var(--bg-muted, #f9fafb); font-weight: 600; color: var(--text-muted, #4b5563); }
-  .stock-low { color: #dc2626; font-weight: 700; background: #fee2e2; padding: 2px 6px; border-radius: 4px; }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; }
-  .badge-shelf { background: #e0e7ff; color: #3730a3; font-family: monospace; }
-</style>
-{% endblock %}
+{% extends "base.html" %}
+{% block title %}快捷库存工作台{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/erp.css?v=20261230-1">{% endblock %}
 {% block content %}
-<section class="page-heading">
-  <div>
-    <p class="eyebrow">WAREHOUSE INVENTORY WORKBENCH</p>
-    <h1>仓库库存 (塘厦主仓)</h1>
-    <p>实时跟踪在库实存、全托管备货占用、可用可配库存与 1688 在途采购量，支持安全库存告警与出入库台账。</p>
+<section class="page-heading erp-heading inventory-heading">
+  <div><p class="eyebrow">CONCISE INVENTORY</p><h1>快捷库存</h1><p>集中查看可用库存、在途数量和货架位，支持快速盘点与流水追溯。</p></div>
+  <a class="button" href="/commodity-products">商品编辑工作台</a>
+</section>
+<section class="erp-panel inventory-panel">
+  <nav class="inventory-tabs" aria-label="库存筛选" role="tablist">
+    <button type="button" class="inventory-tab active" data-filter="all">全部 <span data-count="all">0</span></button>
+    <button type="button" class="inventory-tab" data-filter="selling">在售商品 <span data-count="selling">0</span></button>
+    <button type="button" class="inventory-tab" data-filter="urgent">缺货告急 <span data-count="urgent">0</span></button>
+    <button type="button" class="inventory-tab" data-filter="incoming">在途待到货 <span data-count="incoming">0</span></button>
+  </nav>
+  <div class="inventory-toolbar"><span>库存数 {{ rows|length }}</span><span id="inventory-feedback" role="status" aria-live="polite"></span></div>
+  <div class="table-wrap inventory-table-wrap">
+    <table class="inventory-table">
+      <thead><tr><th>商品 / SKU</th><th>库存状态</th><th>货架位</th><th class="actions-cell">快捷操作</th></tr></thead>
+      <tbody id="inventory-rows">
+        {% for row in rows %}
+        {% set available = [0, row.stock.on_hand - row.stock.reserved]|max %}
+        <tr data-stock-row data-available="{{ available }}" data-incoming="{{ row.stock.incoming }}" data-threshold="{{ row.stock.reorder_threshold }}">
+          <td><div class="erp-product-cell inventory-product-cell">
+            {% if row.image %}<img class="erp-thumb" src="{{ row.image }}" alt="商品主图" loading="lazy">{% else %}<span class="erp-thumb erp-thumb-empty">无图</span>{% endif %}
+            <div><strong>{{ row.product.title or row.product.aliexpress_product_id }}</strong><small>{{ row.stock.sku }}{% if row.stock.specification %} · {{ row.stock.specification }}{% endif %}</small></div>
+          </div></td>
+          <td><div class="stock-pills">
+            <span class="stock-pill"><small>在库总数</small><b data-stock-on-hand>{{ row.stock.on_hand }}</b></span>
+            <span class="stock-pill"><small>待发占用</small><b data-stock-reserved>{{ row.stock.reserved }}</b></span>
+            <span class="stock-pill stock-available{% if available <= row.stock.reorder_threshold %} urgent{% endif %}"><small>可用库存</small><b data-stock-available>{{ available }}</b></span>
+            <span class="stock-pill"><small>在途待到货</small><b data-stock-incoming>{{ row.stock.incoming }}</b></span>
+          </div></td>
+          <td><button class="location-link" type="button" data-location-button data-stock-id="{{ row.stock.id }}">{{ row.stock.location or '设置货架位' }}</button></td>
+          <td class="actions-cell inventory-actions"><button class="button compact" type="button" data-count-button data-stock-id="{{ row.stock.id }}" data-sku="{{ row.stock.sku|e }}">快捷盘点</button><button class="button compact quiet" type="button" data-ledger-button data-stock-id="{{ row.stock.id }}" data-sku="{{ row.stock.sku|e }}">查看流水</button></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="erp-empty">暂无库存 SKU。可通过 <code>POST /api/erp/stocks</code> 建立首条库存记录。</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
 </section>
 
-<div class="kpi-row">
-  <div class="kpi-card">
-    <div class="kpi-title">在库总库存 (件)</div>
-    <div class="kpi-value">{{ summary.total_on_hand or 2095 }}</div>
-    <div class="kpi-desc">塘厦主仓库实盘件数</div>
-  </div>
-  <div class="kpi-card">
-    <div class="kpi-title">可用分配库存 (件)</div>
-    <div class="kpi-value" style="color: #16a34a;">{{ summary.total_available or 1975 }}</div>
-    <div class="kpi-desc">未被锁定的可售总数</div>
-  </div>
-  <div class="kpi-card">
-    <div class="kpi-title">全托管备货占用 (件)</div>
-    <div class="kpi-value" style="color: #d97706;">{{ summary.total_reserved or 120 }}</div>
-    <div class="kpi-desc">备货打包已锁定</div>
-  </div>
-  <div class="kpi-card">
-    <div class="kpi-title">采购在途 (件)</div>
-    <div class="kpi-value" style="color: #2563eb;">{{ summary.total_in_transit or 0 }}</div>
-    <div class="kpi-desc">1688已付款待到货</div>
-  </div>
-  <div class="kpi-card">
-    <div class="kpi-title">库存总资产 (元)</div>
-    <div class="kpi-value">¥{{ "%.2f"|format(summary.total_value or 4336.28) }}</div>
-    <div class="kpi-desc">按采购进货加权成本计</div>
-  </div>
-</div>
-
-<table class="erp-table">
-  <thead>
-    <tr>
-      <th>商品 SKU / 名称</th>
-      <th>所属仓库</th>
-      <th>货架位</th>
-      <th>在库总数</th>
-      <th>待发占用</th>
-      <th>可用库存</th>
-      <th>采购在途</th>
-      <th>安全库存阈值</th>
-      <th>状态诊断</th>
-    </tr>
-  </thead>
-  <tbody>
-    {% for s in stocks %}
-    <tr>
-      <td><strong>{{ s.sku }}</strong><br><small style="color: #6b7280;">{{ s.title_cn }}</small></td>
-      <td>塘厦主仓</td>
-      <td><span class="badge badge-shelf">{{ s.shelf_code or "A-01-01" }}</span></td>
-      <td>{{ s.quantity_total }}</td>
-      <td>{{ s.quantity_reserved }}</td>
-      <td>
-        {% if s.quantity_available <= s.min_safety_stock %}
-        <span class="stock-low">{{ s.quantity_available }} (告急)</span>
-        {% else %}
-        <strong style="color: #16a34a;">{{ s.quantity_available }}</strong>
-        {% endif %}
-      </td>
-      <td>{{ s.quantity_in_transit }}</td>
-      <td>{{ s.min_safety_stock }}</td>
-      <td>
-        {% if s.quantity_available <= s.min_safety_stock %}
-        <span class="badge" style="background: #fee2e2; color: #b91c1c;">需向1688补货</span>
-        {% else %}
-        <span class="badge" style="background: #dcfce7; color: #15803d;">库存充足</span>
-        {% endif %}
-      </td>
-    </tr>
-    {% else %}
-    <tr>
-      <td colspan="9" style="text-align: center; color: #9ca3af; padding: 2rem;">当前实存数据与店小秘同步完成，已录入塘厦主仓。</td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
+<dialog id="count-modal" class="count-modal">
+  <form method="dialog" id="count-form">
+    <div class="modal-heading"><div><p class="eyebrow">STOCKTAKE</p><h2>快捷盘点</h2><span id="count-sku"></span></div><button class="icon-button" value="cancel" aria-label="关闭">×</button></div>
+    <input type="hidden" id="count-stock-id">
+    <label class="erp-field" for="count-quantity">实物盘点数<input id="count-quantity" type="number" min="0" step="1" required></label>
+    <label class="erp-field" for="count-reason">调整原因<select id="count-reason"><option>清点差异</option><option>损耗</option><option>盘盈</option><option>盘亏</option><option value="other">其他</option></select></label>
+    <label class="erp-field" for="count-detail">备注（可选）<input id="count-detail" maxlength="350" placeholder="补充说明"></label>
+    <p id="count-error" class="form-error" role="alert"></p>
+    <div class="modal-actions"><button class="button" type="button" data-close-count>取消</button><button class="button primary" type="submit">确认调整</button></div>
+  </form>
+</dialog>
+<div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+<aside id="ledger-drawer" class="ledger-drawer" aria-labelledby="ledger-title" aria-hidden="true">
+  <div class="drawer-heading"><div><p class="eyebrow">STOCK LEDGER</p><h2 id="ledger-title">库存流水</h2><span id="ledger-sku"></span></div><button id="close-drawer" class="icon-button" type="button" aria-label="关闭">×</button></div>
+  <div id="ledger-content" class="ledger-content"><p class="erp-empty">选择商品查看流水</p></div>
+</aside>
 {% endblock %}
+{% block scripts %}<script src="/static/erp.js?v=20261230-1" defer></script>{% endblock %}
