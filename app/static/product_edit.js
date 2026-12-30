@@ -13,6 +13,11 @@
   let variants = [];
   let attributes = [];
   let images = [];
+  let complianceTemplates = [];
+  let responsiblePersonOptions = [];
+  let activeComplianceTemplateId = null;
+  let selectedResponsiblePersonOptionId = "";
+  const complianceDirty = new Set();
 
   const cartons = [
     { name: "12号半纸箱", dims: [13, 8, 5], weight: 30 },
@@ -224,6 +229,159 @@
     return value === "" ? null : Number(value);
   }
 
+  const complianceTextFields = {
+    hs_code: "#hsCode",
+    customs_name_en: "#customsNameEn",
+    customs_name_zh: "#customsNameZh",
+    origin_country: "#originCountry",
+    material: "#complianceMaterial",
+  };
+  const responsiblePersonFields = {
+    name: "#rpName",
+    organization: "#rpOrganization",
+    address: "#rpAddress",
+    postal_code: "#rpPostalCode",
+    city: "#rpCity",
+    country: "#rpCountry",
+    email: "#rpEmail",
+    phone: "#rpPhone",
+  };
+  const packageDimensionFields = {
+    length_cm: "#complianceLengthCm",
+    width_cm: "#complianceWidthCm",
+    height_cm: "#complianceHeightCm",
+  };
+
+  function currentResponsiblePerson({ includeEmpty = false } = {}) {
+    const person = {};
+    for (const [key, selector] of Object.entries(responsiblePersonFields)) {
+      const value = $(selector).value.trim();
+      if (value || includeEmpty || complianceDirty.has(`eu_responsible_person.${key}`)) {
+        person[key] = value || null;
+      }
+    }
+    return person;
+  }
+
+  function compliancePayloadFromForm() {
+    const compliance = {};
+    for (const [key, selector] of Object.entries(complianceTextFields)) {
+      const value = $(selector).value.trim();
+      if (value || complianceDirty.has(key)) compliance[key] = value || null;
+    }
+    const optionId = $("#responsiblePersonOption").value;
+    if (optionId || complianceDirty.has("eu_responsible_person_option_id")) {
+      compliance.eu_responsible_person_option_id = optionId || null;
+    }
+    const person = currentResponsiblePerson();
+    if (Object.keys(person).length) compliance.eu_responsible_person = person;
+    const dimensions = {};
+    for (const [key, selector] of Object.entries(packageDimensionFields)) {
+      const value = numOrNull(selector);
+      if (value !== null || complianceDirty.has(`package_dimensions.${key}`)) {
+        dimensions[key] = value;
+      }
+    }
+    if (Object.keys(dimensions).length) compliance.package_dimensions = dimensions;
+    const mode = $("#weightAdjustmentMode").value;
+    const weightValue = numOrNull("#weightAdjustmentValue") ?? 0;
+    if (mode !== "none" || weightValue !== 0 || complianceDirty.has("weight_adjustment")) {
+      compliance.weight_adjustment = { mode, value: weightValue };
+    }
+    return compliance;
+  }
+
+  function setComplianceForm(compliance = {}) {
+    complianceDirty.clear();
+    for (const [key, selector] of Object.entries(complianceTextFields)) {
+      $(selector).value = compliance[key] ?? "";
+    }
+    selectedResponsiblePersonOptionId = compliance.eu_responsible_person_option_id || "";
+    $("#responsiblePersonOption").value = selectedResponsiblePersonOptionId;
+    const person = compliance.eu_responsible_person || {};
+    for (const [key, selector] of Object.entries(responsiblePersonFields)) {
+      $(selector).value = person[key] ?? "";
+    }
+    const dimensions = compliance.package_dimensions || {};
+    for (const [key, selector] of Object.entries(packageDimensionFields)) {
+      $(selector).value = dimensions[key] ?? "";
+    }
+    const rule = compliance.weight_adjustment || {};
+    $("#weightAdjustmentMode").value = rule.mode || "none";
+    $("#weightAdjustmentValue").value = rule.value ?? "";
+  }
+
+  function renderResponsiblePersonOptions(selectedId = selectedResponsiblePersonOptionId) {
+    const select = $("#responsiblePersonOption");
+    select.replaceChildren(new Option("Custom details", ""));
+    for (const option of responsiblePersonOptions) {
+      select.add(new Option(option.label, option.option_id));
+    }
+    select.value = selectedId || "";
+  }
+
+  function setResponsiblePersonOptions(options = [], selectedId = "") {
+    responsiblePersonOptions = Array.isArray(options) ? options : [];
+    renderResponsiblePersonOptions(selectedId || selectedResponsiblePersonOptionId);
+  }
+
+  function fillPersonFromOption(optionId) {
+    const option = responsiblePersonOptions.find((item) => item.option_id === optionId);
+    if (!option) return;
+    for (const [key, selector] of Object.entries(responsiblePersonFields)) {
+      $(selector).value = option.person?.[key] ?? "";
+      complianceDirty.add(`eu_responsible_person.${key}`);
+    }
+    complianceDirty.add("eu_responsible_person_option_id");
+  }
+
+  async function loadComplianceTemplates({ applyDefaults = false } = {}) {
+    const canApplyDefaults = applyDefaults
+      && !draftId
+      && Object.keys(compliancePayloadFromForm()).length === 0;
+    const params = new URLSearchParams();
+    if ($("#storeName").value.trim()) params.set("store_name", $("#storeName").value.trim());
+    if ($("#categoryPath").value.trim()) params.set("category_path", $("#categoryPath").value.trim());
+    try {
+      const response = await fetch(`/api/erp/listing-drafts/compliance-templates?${params}`, { credentials: "include" });
+      if (!response.ok) throw new Error("Could not load compliance templates");
+      complianceTemplates = await response.json();
+      const select = $("#complianceTemplate");
+      select.replaceChildren(new Option("Use matching defaults", ""));
+      for (const template of complianceTemplates) {
+        const scope = [template.store_name, template.category_path].filter(Boolean).join(" · ");
+        select.add(new Option(template.name || scope, String(template.id)));
+      }
+      let selected = complianceTemplates.find((template) => template.id === activeComplianceTemplateId);
+      if (!selected && activeComplianceTemplateId) activeComplianceTemplateId = null;
+      if (!selected && canApplyDefaults) selected = complianceTemplates[0];
+      activeComplianceTemplateId = selected?.id ?? null;
+      select.value = activeComplianceTemplateId ? String(activeComplianceTemplateId) : "";
+      if (selected) {
+        setResponsiblePersonOptions(selected.responsible_person_options, selectedResponsiblePersonOptionId);
+        if (canApplyDefaults) setComplianceForm(selected.defaults || {});
+      } else {
+        setResponsiblePersonOptions([], selectedResponsiblePersonOptionId);
+      }
+    } catch (error) {
+      setSavedState(error.message, true);
+    }
+  }
+
+  function templateWritePayload() {
+    const defaults = compliancePayloadFromForm();
+    const storeName = $("#storeName").value.trim();
+    const categoryPath = $("#categoryPath").value.trim();
+    return {
+      name: [storeName, categoryPath].filter(Boolean).join(" · ").slice(0, 128),
+      store_name: storeName,
+      category_path: categoryPath,
+      defaults,
+      responsible_person_options: responsiblePersonOptions,
+      is_active: true,
+    };
+  }
+
   function payloadFromForm() {
     const rowVariants = [...variantRows.querySelectorAll("tr")].map((row) => {
       const get = (field) => row.querySelector(`[data-field="${field}"]`).value;
@@ -247,6 +405,8 @@
       store_name: $("#storeName").value.trim(),
       title: titleInput.value.trim(),
       category_path: $("#categoryPath").value.trim(),
+      ...(activeComplianceTemplateId ? { compliance_template_id: activeComplianceTemplateId } : {}),
+      compliance: compliancePayloadFromForm(),
       attributes: attributeValues,
       variants: rowVariants,
       images: images.map((image, order) => ({ ...image, order })),
@@ -297,6 +457,7 @@
   function fillForm(draft) {
     draftId = draft.id;
     root.dataset.draftId = String(draft.id);
+    activeComplianceTemplateId = draft.compliance_template_id || null;
     $("#platform").value = draft.platform || "aliexpress";
     $("#storeName").value = draft.store_name || "";
     titleInput.value = draft.title || "";
@@ -313,6 +474,7 @@
     $("#heightCm").value = packaging.height_cm ?? "";
     $("#totalWeightKg").value = packaging.total_weight_kg ?? "";
     $("#slicedWeightG").value = packaging.sliced_weight_g ?? "";
+    setComplianceForm(draft.compliance || {});
     $("#sellingPoints").value = (draft.selling_points || []).join("\n");
     $("#desktopDescription").value = draft.desktop_description || "";
     $("#mobileDescription").value = draft.mobile_description || "";
@@ -377,6 +539,7 @@
       }
       fillForm(result);
       history.replaceState({}, "", `/product-edit/${result.id}`);
+      await loadComplianceTemplates();
       await loadDrafts();
       $("#toast").textContent = "待发布草稿已保存";
       $("#toast").classList.add("visible");
@@ -398,6 +561,10 @@
     attributes = [];
     variants = [{ variant_name: "", sku_code: "", supply_cost: 0, suggested_price: null, price_manual: false, stock: 0, image_url: "" }];
     images = [];
+    activeComplianceTemplateId = null;
+    selectedResponsiblePersonOptionId = "";
+    setResponsiblePersonOptions([]);
+    setComplianceForm({});
     $("#productType").value = "ordinary";
     $("#material").value = "PLA";
     ["#lengthCm", "#widthCm", "#heightCm", "#totalWeightKg", "#slicedWeightG", "#sellingPoints", "#desktopDescription", "#mobileDescription"].forEach((selector) => { $(selector).value = ""; });
@@ -412,6 +579,7 @@
     syncTbcWarning();
     estimateLogistics();
     setSavedState("草稿尚未保存");
+    loadComplianceTemplates({ applyDefaults: true });
     loadDrafts();
   }
 
@@ -432,6 +600,77 @@
   ["#productType", "#lengthCm", "#widthCm", "#heightCm", "#totalWeightKg", "#slicedWeightG"].forEach((selector) => $(selector).addEventListener("input", estimateLogistics));
   $("#categoryPreset").addEventListener("change", (event) => {
     if (event.target.value) $("#categoryPath").value = event.target.value;
+    loadComplianceTemplates({ applyDefaults: !draftId });
+  });
+  $("#storeName").addEventListener("change", () => loadComplianceTemplates({ applyDefaults: !draftId }));
+  $("#categoryPath").addEventListener("change", () => loadComplianceTemplates({ applyDefaults: !draftId }));
+  $("#complianceTemplate").addEventListener("change", (event) => {
+    const template = complianceTemplates.find((item) => String(item.id) === event.target.value);
+    activeComplianceTemplateId = template?.id ?? null;
+    if (template) {
+      setResponsiblePersonOptions(template.responsible_person_options || []);
+      setComplianceForm(template.defaults || {});
+      renderResponsiblePersonOptions(selectedResponsiblePersonOptionId);
+    } else {
+      setResponsiblePersonOptions([]);
+    }
+  });
+  for (const [key, selector] of Object.entries(complianceTextFields)) {
+    $(selector).addEventListener("input", () => complianceDirty.add(key));
+  }
+  $("#responsiblePersonOption").addEventListener("change", (event) => {
+    selectedResponsiblePersonOptionId = event.target.value;
+    complianceDirty.add("eu_responsible_person_option_id");
+    if (selectedResponsiblePersonOptionId) fillPersonFromOption(selectedResponsiblePersonOptionId);
+  });
+  for (const [key, selector] of Object.entries(responsiblePersonFields)) {
+    $(selector).addEventListener("input", () => complianceDirty.add(`eu_responsible_person.${key}`));
+  }
+  for (const [key, selector] of Object.entries(packageDimensionFields)) {
+    $(selector).addEventListener("input", () => complianceDirty.add(`package_dimensions.${key}`));
+  }
+  $("#weightAdjustmentMode").addEventListener("change", () => complianceDirty.add("weight_adjustment"));
+  $("#weightAdjustmentValue").addEventListener("input", () => complianceDirty.add("weight_adjustment"));
+  $("#addResponsibleOption").addEventListener("click", () => {
+    const label = $("#responsibleOptionLabel").value.trim();
+    const person = currentResponsiblePerson({ includeEmpty: true });
+    if (!label || !Object.values(person).some(Boolean)) {
+      setSavedState("Enter an option label and at least one responsible person detail.", true);
+      return;
+    }
+    const option = { option_id: `rp-${Date.now()}`, label, person };
+    responsiblePersonOptions.push(option);
+    selectedResponsiblePersonOptionId = option.option_id;
+    renderResponsiblePersonOptions(selectedResponsiblePersonOptionId);
+    complianceDirty.add("eu_responsible_person_option_id");
+    $("#responsibleOptionLabel").value = "";
+  });
+  $("#saveComplianceTemplate").addEventListener("click", async () => {
+    const body = templateWritePayload();
+    if (!body.store_name && !body.category_path) {
+      setSavedState("Enter a shop or category before saving a compliance template.", true);
+      return;
+    }
+    const method = activeComplianceTemplateId ? "PUT" : "POST";
+    const url = activeComplianceTemplateId
+      ? `/api/erp/listing-drafts/compliance-templates/${activeComplianceTemplateId}`
+      : "/api/erp/listing-drafts/compliance-templates";
+    try {
+      const response = await fetch(url, {
+        method,
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || "Could not save compliance template");
+      activeComplianceTemplateId = result.id;
+      await loadComplianceTemplates();
+      $("#complianceTemplate").value = String(result.id);
+      setSavedState("Compliance template saved.");
+    } catch (error) {
+      setSavedState(error.message, true);
+    }
   });
   $("#addAttributeButton").addEventListener("click", () => addAttribute());
   $("#addVariantButton").addEventListener("click", () => addVariant());
@@ -487,6 +726,7 @@
     } else {
       addVariant();
     }
+    await loadComplianceTemplates({ applyDefaults: !draftId });
     await loadDrafts();
   }
 
