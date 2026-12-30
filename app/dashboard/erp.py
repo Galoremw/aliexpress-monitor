@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session
 from app.core.auth import require_page_auth
 from app.db.models import (
     CommodityProduct,
+    ErpStock,
+    InventoryStock,
     Product,
     ProductListingDraft,
     ProductSnapshot,
@@ -160,6 +162,15 @@ def online_listings_page(
         request,
         "online_listings.html",
         {"request": request, "stores": ONLINE_LISTING_STORES},
+    )
+
+
+@router.get("/orders", response_class=HTMLResponse)
+def sales_orders_page(request: Request) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request,
+        "orders.html",
+        {"request": request},
     )
 
 

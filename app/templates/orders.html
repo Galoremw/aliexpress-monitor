@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}全托管订单工作台{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/orders.css?v=20261230-1">{% endblock %}
+{% block content %}
+<div id="salesOrders" class="orders-page">
+  <div class="orders-breadcrumb"><a href="/">工作台</a><span>/</span><strong>全托管订单</strong></div>
+  <section class="orders-heading">
+    <div><p class="orders-eyebrow">ALIEXPRESS MANAGED · FINANCE</p><h1>全托管订单</h1><p class="orders-subtitle">跟进 JIT 发货时限，并按 SKU 成本核算订单毛利</p></div>
+    <a class="orders-export" id="exportOrders" href="/api/erp/orders/export">导出财务 CSV</a>
+  </section>
+
+  <section class="orders-summary" aria-label="订单财务汇总">
+    <article class="summary-card"><span>订单总数</span><strong data-summary="total_orders">0</strong><small>当前筛选范围</small></article>
+    <article class="summary-card summary-card-warm"><span>待发货 JIT 数</span><strong data-summary="pending_jit_orders">0</strong><small>需要关注的备货订单</small></article>
+    <article class="summary-card"><span>销售总供货额</span><strong data-summary="total_supply_amount">¥0.00</strong><small>按订单明细合计</small></article>
+    <article class="summary-card"><span>出库总成本</span><strong data-summary="total_cost_amount">¥0.00</strong><small>商品中台 SKU 成本</small></article>
+    <article class="summary-card summary-card-profit"><span>预估总毛利</span><strong data-summary="estimated_gross_profit">¥0.00</strong><small>毛利率 <b data-summary="average_gross_margin_rate">0.00%</b></small></article>
+  </section>
+
+  <section class="orders-board" aria-label="订单列表">
+    <div class="orders-toolbar">
+      <label class="orders-control"><span>店铺</span><select id="storeFilter"><option value="">全部店铺</option></select></label>
+      <label class="orders-control"><span>状态</span><select id="statusFilter"><option value="">全部状态</option><option value="PENDING_SHIP">待发货</option><option value="SHIPPED">已发货</option><option value="IN_TRANSIT">运输中</option><option value="DELIVERED">已送达</option><option value="CANCELED">已取消</option></select></label>
+      <label class="orders-control"><span>类型</span><select id="typeFilter"><option value="">全部类型</option><option value="JIT">JIT</option><option value="备货">备货</option><option value="零售">零售</option></select></label>
+      <label class="orders-search"><span aria-hidden="true">⌕</span><input id="orderKeyword" type="search" placeholder="搜索订单号或 SKU" autocomplete="off"></label>
+      <div class="orders-total"><strong id="orderTotal">0</strong> 笔订单</div>
+    </div>
+    <div class="orders-table-scroll">
+      <div class="orders-columns orders-columns-head" aria-hidden="true"><span>订单 / 店铺</span><span>商品信息</span><span>件数</span><span>供货价</span><span>成本价</span><span>单笔毛利</span><span>发货时限</span><span>状态</span></div>
+      <div id="orderRows" class="orders-rows"><div class="orders-message">正在加载订单…</div></div>
+    </div>
+    <footer class="orders-pagination"><span id="pageSummary">显示 0 笔订单</span><div><button id="previousPage" type="button" disabled aria-label="上一页">‹</button><span id="pageNumber">1 / 1</span><button id="nextPage" type="button" disabled aria-label="下一页">›</button></div></footer>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/orders.js?v=20261230-1" defer></script>{% endblock %}

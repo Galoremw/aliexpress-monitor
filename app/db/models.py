@@ -15,10 +15,12 @@ from sqlalchemy import (
     Index,
     Integer,
     Numeric,
+    select,
     String,
     Table,
     Text,
     UniqueConstraint,
+    event,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -1101,6 +1103,9 @@ class CommodityProduct(Base):
     purchasing_order_items: Mapped[list[PurchasingOrderItem]] = relationship(
         back_populates="product"
     )
+    sales_order_items: Mapped[list[SalesOrderItem]] = relationship(
+        back_populates="product"
+    )
 
 
 class InventoryStock(Base):
@@ -1153,7 +1158,9 @@ class InventoryStock(Base):
         Integer, default=0, server_default="0", nullable=False
     )
     safety_stock_max: Mapped[int | None] = mapped_column(Integer)
-    remarks: Mapped[str | None] = mapped_column(Text)
+    remarks: Mapped[str] = mapped_column(
+        String(512), default="", server_default="", nullable=False
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
@@ -1302,3 +1309,119 @@ class PurchasingOrderItem(Base):
 
     purchasing_order: Mapped[PurchasingOrder] = relationship(back_populates="items")
     product: Mapped[CommodityProduct] = relationship(back_populates="purchasing_order_items")
+
+
+class SalesOrder(Base):
+    """An AliExpress managed order, including JIT and retail orders."""
+
+    __tablename__ = "sales_orders"
+    __table_args__ = (
+        CheckConstraint(
+            "order_type IN ('JIT', '备货', '零售')", name="ck_sales_orders_order_type"
+        ),
+        CheckConstraint(
+            "status IN ('PENDING_SHIP', 'SHIPPED', 'IN_TRANSIT', 'DELIVERED', 'CANCELED')",
+            name="ck_sales_orders_status",
+        ),
+        Index("ix_sales_orders_order_no", "order_no", unique=True),
+        Index("ix_sales_orders_store_status_created", "store_name", "status", "created_at"),
+        Index("ix_sales_orders_order_type", "order_type"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_no: Mapped[str] = mapped_column(String(128), nullable=False)
+    store_name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    order_type: Mapped[str] = mapped_column(
+        String(16), default="JIT", server_default="JIT", nullable=False
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), default="PENDING_SHIP", server_default="PENDING_SHIP", nullable=False
+    )
+    tracking_number: Mapped[str | None] = mapped_column(String(128))
+    deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    shipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    items: Mapped[list[SalesOrderItem]] = relationship(
+        back_populates="order",
+        cascade="all, delete-orphan",
+        order_by="SalesOrderItem.id",
+    )
+
+
+class SalesOrderItem(Base):
+    """A SKU line with a snapshot of supply and accounting costs."""
+
+    __tablename__ = "sales_order_items"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_sales_order_items_quantity_positive"),
+        CheckConstraint("supply_price >= 0", name="ck_sales_order_items_supply_nonnegative"),
+        CheckConstraint("cost_price >= 0", name="ck_sales_order_items_cost_nonnegative"),
+        Index("ix_sales_order_items_order_id", "order_id"),
+        Index("ix_sales_order_items_sku", "sku"),
+        Index("ix_sales_order_items_product_id", "product_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("sales_orders.id", ondelete="CASCADE"), nullable=False
+    )
+    product_id: Mapped[int | None] = mapped_column(
+        ForeignKey("commodity_products.id", ondelete="SET NULL")
+    )
+    sku: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    product_title: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    image_url: Mapped[str | None] = mapped_column(String(2048))
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    supply_price: Mapped[Decimal] = mapped_column(
+        Numeric(10, 4), default=Decimal("0"), server_default="0", nullable=False
+    )
+    cost_price: Mapped[Decimal] = mapped_column(
+        Numeric(10, 4), server_default="0", nullable=False
+    )
+    total_supply_amount: Mapped[Decimal] = mapped_column(
+        Numeric(10, 4), default=Decimal("0"), server_default="0", nullable=False
+    )
+    total_cost_amount: Mapped[Decimal] = mapped_column(
+        Numeric(10, 4), default=Decimal("0"), server_default="0", nullable=False
+    )
+    estimated_gross_profit: Mapped[Decimal] = mapped_column(
+        Numeric(10, 4), default=Decimal("0"), server_default="0", nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    order: Mapped[SalesOrder] = relationship(back_populates="items")
+    product: Mapped[CommodityProduct | None] = relationship(
+        back_populates="sales_order_items"
+    )
+
+
+def _calculate_sales_order_item_totals(item: SalesOrderItem, connection=None) -> None:
+    quantity = int(item.quantity or 0)
+    supply_price = Decimal(str(item.supply_price or 0))
+    if item.cost_price is None:
+        inherited_cost = item.product.cost_price if item.product is not None else None
+        if inherited_cost is None and item.product_id is not None and connection is not None:
+            inherited_cost = connection.execute(
+                select(CommodityProduct.cost_price).where(
+                    CommodityProduct.id == item.product_id
+                )
+            ).scalar_one_or_none()
+        item.cost_price = inherited_cost if inherited_cost is not None else Decimal("0")
+    cost_price = Decimal(str(item.cost_price or 0))
+    item.total_supply_amount = supply_price * quantity
+    item.total_cost_amount = cost_price * quantity
+    item.estimated_gross_profit = item.total_supply_amount - item.total_cost_amount
+
+
+@event.listens_for(SalesOrderItem, "before_insert")
+@event.listens_for(SalesOrderItem, "before_update")
+def _set_sales_order_item_totals(_mapper, connection, target: SalesOrderItem) -> None:
+    _calculate_sales_order_item_totals(target, connection)

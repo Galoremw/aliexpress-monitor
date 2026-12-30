@@ -1,4 +1,4 @@
-"""Add the self-hosted ERP warehouse and inventory foundation."""
+﻿"""Add the self-hosted ERP warehouse and inventory foundation."""
 
 from collections.abc import Sequence
 
