@@ -1,104 +1,88 @@
-﻿{% extends "base.html" %}
-{% block title %}采购管理 · AliExpress 竞品监控{% endblock %}
-{% block styles %}
-<style>
-  .erp-table { width: 100%; border-collapse: collapse; margin-top: 1.5rem; background: var(--bg-surface, #fff); border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
-  .erp-table th, .erp-table td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border-color, #e5e7eb); font-size: 14px; }
-  .erp-table th { background: var(--bg-muted, #f9fafb); font-weight: 600; color: var(--text-muted, #4b5563); }
-  .badge { display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; }
-  .badge-unpaid { background: #fee2e2; color: #b91c1c; }
-  .badge-transit { background: #dbeafe; color: #1e40af; }
-  .badge-completed { background: #dcfce7; color: #15803d; }
-  .btn-receive { background: #2563eb; color: #fff; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: 500; }
-  .btn-receive:hover { background: #1d4ed8; }
-</style>
-{% endblock %}
+{% extends "base.html" %}
+{% block title %}采购工作台 · AliExpress 竞品监控{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/procurement.css?v=20261230-1">{% endblock %}
 {% block content %}
-<section class="page-heading">
-  <div>
-    <p class="eyebrow">PROCUREMENT WORKBENCH</p>
-    <h1>采购管理 (1688 待到货跟踪)</h1>
-    <p>管理 1688 货源下单、物流运单跟踪及仓库验货收货。到货后一键确认，自动核减在途并增加在库实存。</p>
-  </div>
+<section class="proc-page" aria-labelledby="procurement-title">
+  <header class="proc-heading">
+    <div>
+      <p class="proc-eyebrow">SUPPLY OPERATIONS / PROCUREMENT</p>
+      <h1 id="procurement-title">采购工作台</h1>
+      <p class="proc-subtitle">跟进采购、付款、物流与验收入库，库存变更会同步写入仓库台账。</p>
+    </div>
+    <button class="proc-primary" id="new-draft" type="button">新建采购草稿</button>
+  </header>
+
+  <section class="proc-kpis" aria-label="采购统计">
+    <article class="proc-kpi"><span>在途采购总额</span><strong id="kpi-transit">¥0.00</strong><small>已付款，等待到货</small></article>
+    <article class="proc-kpi"><span>本月采购总额</span><strong id="kpi-month">¥0.00</strong><small>按采购创建时间统计</small></article>
+    <article class="proc-kpi"><span>待到货商品件数</span><strong id="kpi-quantity">0</strong><small>在途采购明细数量</small></article>
+    <article class="proc-kpi"><span>待入库采购单</span><strong id="kpi-receipts">0</strong><small>已部分验收，仍有未入库数量</small></article>
+  </section>
+
+  <nav class="proc-tabs" aria-label="采购生命周期">
+    <button type="button" data-tab="all" aria-pressed="true">全部 <span data-count="all">0</span></button>
+    <button type="button" data-tab="draft" aria-pressed="false">草稿箱 <span data-count="draft">0</span></button>
+    <button type="button" data-tab="review" aria-pressed="false">待审核 <span data-count="ordered_unpaid">0</span></button>
+    <button type="button" data-tab="transit" aria-pressed="false">待到货 <span data-count="pending_arrival">0</span></button>
+    <button type="button" data-tab="completed" aria-pressed="false">已完成 <span data-count="completed">0</span></button>
+    <button type="button" data-tab="cancelled" aria-pressed="false">已取消 <span data-count="cancelled">0</span></button>
+    <button type="button" data-tab="pending_receipt" aria-pressed="false">待入库 <span data-count="partially_received">0</span></button>
+    <button type="button" data-tab="received" aria-pressed="false">已入库 <span data-count="received">0</span></button>
+  </nav>
+
+  <section class="proc-panel" aria-label="采购筛选与列表">
+    <form id="proc-filters" class="proc-filters">
+      <label class="proc-search"><span>搜索采购单</span><input id="proc-keyword" type="search" placeholder="PO、SKU、商品、供应商、快递单号" autocomplete="off"></label>
+      <label><span>目标仓库</span><select id="proc-warehouse"><option value="">全部仓库</option>{% for warehouse in warehouses %}<option value="{{ warehouse.id }}" {% if warehouse.id == default_warehouse_id %}selected{% endif %}>{{ warehouse.name }} · {{ warehouse.code }}</option>{% endfor %}</select></label>
+      <label><span>采购员</span><select id="proc-operator"><option value="">全部采购员</option></select></label>
+      <label><span>时间范围</span><select id="proc-time-field"><option value="created">创建时间</option><option value="arrival">最近更新时间</option></select></label>
+      <label><span>开始日期</span><input id="proc-date-from" type="date"></label>
+      <label><span>结束日期</span><input id="proc-date-to" type="date"></label>
+      <button class="proc-secondary proc-filter-submit" type="submit">应用筛选</button>
+      <button class="proc-link proc-reset" id="proc-reset" type="button">重置</button>
+    </form>
+
+    <div class="proc-list-heading">
+      <div><h2>采购订单</h2><span id="proc-result-count" aria-live="polite">正在加载…</span></div>
+      <button class="proc-secondary" id="proc-refresh" type="button">刷新列表</button>
+    </div>
+    <div class="proc-table-wrap">
+      <table class="proc-table">
+        <thead><tr><th scope="col">采购单 / 商品信息</th><th scope="col">付款与费用</th><th scope="col">供应商与物流</th><th scope="col">目标仓库</th><th scope="col">时间与状态</th><th scope="col">操作</th></tr></thead>
+        <tbody id="proc-order-rows"><tr><td colspan="6" class="proc-empty">正在读取采购订单…</td></tr></tbody>
+      </table>
+    </div>
+    <div class="proc-pagination"><span id="proc-page-label">第 1 页</span><div><button class="proc-secondary" id="proc-prev" type="button" disabled>上一页</button><button class="proc-secondary" id="proc-next" type="button" disabled>下一页</button></div></div>
+  </section>
 </section>
 
-<table class="erp-table">
-  <thead>
-    <tr>
-      <th>采购单号</th>
-      <th>1688 供应商</th>
-      <th>采购商品明细</th>
-      <th>采购总数</th>
-      <th>实付金额</th>
-      <th>物流与快递单号</th>
-      <th>采购单状态</th>
-      <th>收货入库操作</th>
-    </tr>
-  </thead>
-  <tbody>
-    {% for po in orders %}
-    <tr>
-      <td><strong>{{ po.po_number }}</strong></td>
-      <td>{{ po.supplier_name }}</td>
-      <td>
-        {% for item in po.items %}
-        <div>• {{ item.sku }}: {{ item.quantity }} 件 @ ¥{{ "%.2f"|format(item.unit_price) }}</div>
-        {% endfor %}
-      </td>
-      <td><strong>{{ po.total_quantity }}</strong> 件</td>
-      <td>¥{{ "%.2f"|format(po.total_amount) }}</td>
-      <td>
-        {% if po.tracking_number %}
-        <div>{{ po.carrier_name or "快递" }}: <code>{{ po.tracking_number }}</code></div>
-        {% else %}
-        <span style="color: #9ca3af;">尚未发货</span>
-        {% endif %}
-      </td>
-      <td>
-        {% if po.status == "pending_arrival" %}
-        <span class="badge badge-transit">🚚 待到货 (在途中)</span>
-        {% elif po.status == "completed" %}
-        <span class="badge badge-completed">✓ 已收货入库</span>
-        {% elif po.status == "ordered_unpaid" %}
-        <span class="badge badge-unpaid">待付款</span>
-        {% else %}
-        <span class="badge" style="background: #f3f4f6; color: #4b5563;">{{ po.status }}</span>
-        {% endif %}
-      </td>
-      <td>
-        {% if po.status == "pending_arrival" %}
-        <button class="btn-receive" onclick="receiveOrder({{ po.id }})">确认收货入库</button>
-        {% else %}
-        <span style="color: #9ca3af; font-size: 13px;">已归档</span>
-        {% endif %}
-      </td>
-    </tr>
-    {% else %}
-    <tr>
-      <td colspan="8" style="text-align: center; color: #9ca3af; padding: 2rem;">当前暂无在途采购单，库存充足。</td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
+<dialog class="proc-dialog" id="order-dialog" aria-labelledby="order-dialog-title">
+  <div class="proc-dialog-head"><div><p class="proc-eyebrow">PURCHASE ORDER</p><h2 id="order-dialog-title">采购单详情</h2></div><button class="proc-close" type="button" data-close-dialog aria-label="关闭详情">关闭</button></div>
+  <div class="proc-dialog-body" id="order-dialog-body"></div>
+</dialog>
 
-<script>
-async function receiveOrder(poId) {
-  if (!confirm("确认该批次包裹已送达塘厦仓库并完成验货？确认后将自动转入在库实存。")) return;
-  try {
-    const res = await fetch(`/api/erp/procurement/orders/${poId}/receive`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" }
-    });
-    if (res.ok) {
-      alert("收货成功！已自动扣减在途库存并增加塘厦仓可用库存。");
-      location.reload();
-    } else {
-      const err = await res.json();
-      alert("收货失败：" + (err.detail || "网络错误"));
-    }
-  } catch (e) {
-    alert("操作异常：" + e.message);
-  }
-}
-</script>
+<dialog class="proc-dialog proc-draft-dialog" id="draft-dialog" aria-labelledby="draft-dialog-title">
+  <form id="draft-form">
+    <div class="proc-dialog-head"><div><p class="proc-eyebrow">NEW PURCHASE ORDER</p><h2 id="draft-dialog-title">新建采购草稿</h2></div><button class="proc-close" type="button" data-close-dialog aria-label="关闭新建草稿">关闭</button></div>
+    <div class="proc-dialog-body">
+      <div class="proc-form-grid">
+        <label><span>供应商名称 <b>*</b></span><input name="supplier_name" required maxlength="128" placeholder="1688 工厂 / 档口"></label>
+        <label><span>目标仓库 <b>*</b></span><select name="target_warehouse_id" required>{% for warehouse in warehouses %}<option value="{{ warehouse.id }}" {% if warehouse.id == default_warehouse_id %}selected{% endif %}>{{ warehouse.name }} · {{ warehouse.code }}</option>{% endfor %}</select></label>
+        <label><span>采购员</span><input name="operator" maxlength="64" placeholder="采购员姓名"></label>
+        <label><span>运费（CNY）</span><input name="shipping_fee" type="number" min="0" step="0.01" value="0"></label>
+        <label><span>1688 订单号</span><input name="external_order_id" maxlength="64"></label>
+        <label><span>承运商</span><input name="carrier_name" maxlength="64" placeholder="顺丰 / 中通"></label>
+        <label><span>快递单号</span><input name="tracking_number" maxlength="64"></label>
+        <label><span>采购备注</span><input name="note" maxlength="1000" placeholder="选填"></label>
+      </div>
+      <div class="proc-lines-head"><h3>采购商品</h3><button class="proc-secondary" id="add-draft-line" type="button">添加商品</button></div>
+      <div id="draft-lines" class="proc-draft-lines"></div>
+      <p class="proc-form-error" id="draft-error" role="alert"></p>
+    </div>
+    <footer class="proc-dialog-foot"><button class="proc-secondary" type="button" data-close-dialog>返回</button><button class="proc-primary" id="save-draft" type="submit">保存为草稿</button></footer>
+  </form>
+</dialog>
+
+<div class="proc-toast" id="proc-toast" role="status" aria-live="polite"></div>
 {% endblock %}
+{% block scripts %}<script src="/static/procurement.js?v=20261230-1" defer></script>{% endblock %}
