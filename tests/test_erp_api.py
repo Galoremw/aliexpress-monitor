@@ -77,6 +77,12 @@ def test_erp_product_search_includes_3d_specs_and_nas_marker(client, db_session)
     assert row["nas_archived"] is True
     assert row["nas_directory_unc"].endswith("3DESP32-001")
 
+    case_insensitive_exact = client.get(
+        "/api/erp/products", params={"sku": "3desp32-001"}
+    )
+    assert case_insensitive_exact.status_code == 200
+    assert [item["sku"] for item in case_insensitive_exact.json()] == ["3DESP32-001"]
+
 
 def test_erp_stock_filters_summary_and_transaction_ledger(client, db_session):
     warehouse, _, _, _ = _seed_erp(db_session)
@@ -199,6 +205,19 @@ def test_inventory_workbench_reads_canonical_stock_with_filters_and_summary(clie
     )
     assert exact_miss.status_code == 200
     assert exact_miss.json()["total"] == 0
+    exact_case_insensitive = client.get(
+        "/api/erp/inventory/workbench",
+        params={
+            "warehouse_id": warehouse.id,
+            "zone": "all",
+            "search_field": "sku",
+            "keyword": "3desp32-001",
+            "match_mode": "exact",
+        },
+    )
+    assert exact_case_insensitive.status_code == 200
+    assert exact_case_insensitive.json()["total"] == 1
+    assert exact_case_insensitive.json()["items"][0]["sku"] == "3DESP32-001"
     inventory_floor = client.get(
         "/api/erp/inventory/workbench",
         params={"warehouse_id": warehouse.id, "zone": "all", "min_available": 4},
