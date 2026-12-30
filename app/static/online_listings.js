@@ -85,10 +85,6 @@
 
     article.append(makeCell("listing-store-cell", escapeText(listing.store_name)));
     article.append(makeCell("listing-category-cell", escapeText(listing.category_name || "—")));
-    const fulfillmentLabel = listing.fulfillment_type === "FULL_MANAGED" ? "全托管" : listing.fulfillment_type;
-    const fulfillmentCell = makeCell("listing-fulfillment-cell", escapeText(fulfillmentLabel));
-    fulfillmentCell.classList.add(listing.fulfillment_type === "FULL_MANAGED" ? "is-domestic" : "is-overseas");
-    article.append(fulfillmentCell);
 
     const variantsCell = document.createElement("div");
     variantsCell.className = "listing-variants-cell";

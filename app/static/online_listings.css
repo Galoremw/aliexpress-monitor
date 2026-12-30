@@ -34,8 +34,8 @@
 .listing-result-total { margin-left: auto; color: #909a95; font-size: 12px; white-space: nowrap; }
 .listing-result-total span { color: #405149; font-weight: 650; }
 .listing-table-scroll { overflow-x: auto; }
-.online-table { display: grid; grid-template-columns: 34px minmax(235px, 2.35fr) minmax(138px, 1.25fr) minmax(130px, 1.15fr) minmax(86px, .8fr) minmax(150px, 1.4fr) minmax(102px, .9fr) minmax(60px, .55fr) 52px; align-items: center; column-gap: 12px; min-width: 1190px; }
-.online-listings-page.has-store-filter .online-table { grid-template-columns: 34px minmax(235px, 2.35fr) minmax(130px, 1.15fr) minmax(86px, .8fr) minmax(150px, 1.4fr) minmax(102px, .9fr) minmax(60px, .55fr) 52px; }
+.online-table { display: grid; grid-template-columns: 34px minmax(235px, 2.35fr) minmax(138px, 1.25fr) minmax(130px, 1.15fr) minmax(180px, 1.8fr) minmax(102px, .9fr) minmax(60px, .55fr) 52px; align-items: center; column-gap: 12px; min-width: 1100px; }
+.online-listings-page.has-store-filter .online-table { grid-template-columns: 34px minmax(235px, 2.35fr) minmax(130px, 1.15fr) minmax(180px, 1.8fr) minmax(102px, .9fr) minmax(60px, .55fr) 52px; }
 .online-listings-page.has-store-filter .listing-store-cell { display: none; }
 .online-table-head { min-height: 39px; padding: 0 16px; background: #f7f9f8; color: #7e8983; font-size: 11px; }
 .online-table-head .number-heading { text-align: right; }
@@ -60,9 +60,10 @@
 .listing-fulfillment-cell.is-overseas { background: #f3f4fb; color: #6973a2; }
 .listing-variants-cell, .listing-prices-cell, .listing-stock-cell { display: grid; align-content: center; gap: 6px; min-width: 0; }
 .listing-variant-line { overflow: hidden; color: #68746d; font: 10px/1.35 ui-monospace, SFMono-Regular, Consolas, monospace; text-overflow: ellipsis; white-space: nowrap; }
+.listing-variants-cell .listing-variant-line { color: #2b3a32; font-size: 13.5px; font-weight: 600; line-height: 22px; }
 .listing-price { color: #283830; text-align: right; }
 .listing-stock { color: #283830; text-align: right; }
-.listing-price, .listing-stock { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.listing-price, .listing-stock { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 22px; }
 .listing-action-cell { display: flex; justify-content: center; }
 .listing-more-button { padding: 4px 7px; border: 1px solid #dfe6e2; border-radius: 3px; background: #fff; color: #638171; font: inherit; font-size: 10px; cursor: pointer; }
 .listing-more-button:hover { border-color: #9bcbb0; color: #25845a; }
