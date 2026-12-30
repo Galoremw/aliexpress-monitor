@@ -101,134 +101,242 @@
     });
   }
 
-  const inventoryRows = [...document.querySelectorAll("[data-stock-row]")];
-  if (inventoryRows.length || document.querySelector(".inventory-tabs")) {
-    const tabs = [...document.querySelectorAll(".inventory-tab")];
-    const isUrgent = (row) => Number(row.dataset.available) <= Number(row.dataset.threshold);
-    const matches = (row, filter) => {
-      if (filter === "selling") return Number(row.dataset.available) > 0;
-      if (filter === "urgent") return isUrgent(row);
-      if (filter === "incoming") return Number(row.dataset.incoming) > 0;
-      return true;
-    };
-    const updateCounts = () => {
-      const counts = {
-        all: inventoryRows.length,
-        selling: inventoryRows.filter((row) => matches(row, "selling")).length,
-        urgent: inventoryRows.filter((row) => matches(row, "urgent")).length,
-        incoming: inventoryRows.filter((row) => matches(row, "incoming")).length,
-      };
-      Object.entries(counts).forEach(([key, value]) => {
-        const element = document.querySelector(`[data-count="${key}"]`);
-        if (element) element.textContent = String(value);
-      });
-    };
-    const applyFilter = (filter) => {
-      inventoryRows.forEach((row) => { row.hidden = !matches(row, filter); });
-      tabs.forEach((tab) => {
-        const active = tab.dataset.filter === filter;
-        tab.classList.toggle("active", active);
-        tab.setAttribute("aria-selected", String(active));
-      });
-    };
-    tabs.forEach((tab) => tab.addEventListener("click", () => applyFilter(tab.dataset.filter)));
-    updateCounts();
-
+  const inventoryRoot = document.querySelector(".inventory-workbench");
+  if (inventoryRoot) {
+    const state = { warehouse_id: document.querySelector("#inventory-warehouse")?.value || "", zone: "picking", category: "all", search_field: "sku", keyword: "", match_mode: "fuzzy", product_type: "all", product_status: "all", sort: "created", sort_order: "desc", min_available: "", max_available: "", min_total: "", max_total: "", page: 1, page_size: 100, total: 0, items: [] };
+    const rowsElement = document.querySelector("#inventory-rows");
     const feedback = document.querySelector("#inventory-feedback");
-    const countModal = document.querySelector("#count-modal");
-    const countForm = document.querySelector("#count-form");
-    const closeCount = () => countModal?.close();
-    document.querySelectorAll("[data-close-count]").forEach((button) => button.addEventListener("click", closeCount));
-    document.querySelectorAll("[data-count-button]").forEach((button) => button.addEventListener("click", () => {
-      document.querySelector("#count-stock-id").value = button.dataset.stockId;
-      document.querySelector("#count-sku").textContent = button.dataset.sku;
-      const row = button.closest("tr");
-      document.querySelector("#count-quantity").value = row.querySelector("[data-stock-on-hand]").textContent.trim();
-      document.querySelector("#count-reason").value = "清点差异";
+    const formatDate = (value) => value ? new Date(value).toLocaleString("sv-SE", { hour12: false }).replace("T", " ").slice(0, 16) : "?";
+    const formatMoney = (value) => Number(value || 0).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const typeLabel = (value) => value === "BUNDLE" ? "??SKU" : "??SKU";
+    const valueText = (value) => escapeHtml(value === null || value === undefined || value === "" ? "?" : value);
+    const imageMarkup = (item) => item.image_url
+      ? `<img class="inventory-product-image" src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.name_zh || item.sku)}" loading="lazy">`
+      : '<span class="inventory-image-empty" aria-label="????">??</span>';
+
+    const renderRows = () => {
+      if (!state.items.length) {
+        rowsElement.innerHTML = '<tr><td colspan="16" class="inventory-loading">???????????</td></tr>';
+        document.querySelector("#inventory-select-all").checked = false;
+        return;
+      }
+      rowsElement.innerHTML = state.items.map((item) => `<tr data-stock-row data-stock-id="${item.id}" data-product-id="${item.product_id}" data-sku="${escapeHtml(item.sku)}">
+        <td class="inventory-select-cell" data-column="select"><input type="checkbox" class="inventory-row-select" value="${item.id}" aria-label="?? ${escapeHtml(item.sku)}"></td>
+        <td data-column="product"><div class="inventory-product-info">${imageMarkup(item)}<div class="inventory-product-copy"><strong>${escapeHtml(item.sku)}</strong><span class="inventory-product-name">${valueText(item.name_zh)}</span><small>${valueText(item.name_en)}</small><span class="inventory-product-tags"><span class="inventory-tag">${typeLabel(item.product_type)}</span><span class="inventory-tag ${item.on_sale ? "selling" : ""}">${item.on_sale ? "?" : "??"}</span><span class="inventory-tag">???</span></span></div></div></td>
+        <td data-column="warehouse">${escapeHtml(item.warehouse_name)}</td>
+        <td data-column="shelf"><button type="button" class="inventory-shelf-button" data-inventory-location="${item.id}" data-location="${escapeHtml(item.location || "")}">${item.location ? escapeHtml(item.location) : "????"}</button></td>
+        <td data-column="safety" class="inventory-number">${item.safety_stock}</td><td data-column="transit" class="inventory-number">${item.in_transit}</td><td data-column="unshipped" class="inventory-number">${item.unshipped}</td><td data-column="reserved" class="inventory-number">${item.reserved}</td><td data-column="available" class="inventory-number available">${item.available}</td><td data-column="total" class="inventory-number">${item.total}</td>
+        <td data-column="sales" class="inventory-number">${item.sales["3"]}/${item.sales["7"]}/${item.sales["15"]}/${item.sales["30"]}</td><td data-column="unit" class="inventory-number">${formatMoney(item.unit_price)}</td><td data-column="total-price" class="inventory-number total-price">${formatMoney(item.total_price)}</td>
+        <td data-column="updated" class="inventory-date">${formatDate(item.updated_at)}</td><td data-column="created" class="inventory-date">${formatDate(item.created_at)}</td>
+        <td data-column="actions"><div class="inventory-row-actions"><button type="button" class="inventory-row-action primary" data-inventory-count="${item.id}">??</button><button type="button" class="inventory-row-action" data-inventory-note="${item.id}">??</button><button type="button" class="inventory-row-action" data-inventory-ledger="${item.id}">??</button></div></td>
+      </tr>`).join("");
+      document.querySelector("#inventory-select-all").checked = false;
+      applyColumnVisibility();
+    };
+
+    const applyColumnVisibility = () => {
+      document.querySelectorAll("[data-column-toggle]").forEach((toggle) => {
+        const column = toggle.dataset.columnToggle;
+        document.querySelectorAll(`[data-column="${CSS.escape(column)}"]`).forEach((cell) => { cell.hidden = !toggle.checked; });
+      });
+    };
+
+    const queryString = (page = state.page, pageSize = state.page_size) => {
+      const params = new URLSearchParams({ zone: state.zone, category: state.category, search_field: state.search_field, match_mode: state.match_mode, product_type: state.product_type, product_status: state.product_status, sort: state.sort, sort_order: state.sort_order, page: String(page), page_size: String(pageSize) });
+      if (state.warehouse_id) params.set("warehouse_id", state.warehouse_id);
+      if (state.keyword.trim()) params.set("keyword", state.keyword.trim());
+      ["min_available", "max_available", "min_total", "max_total"].forEach((key) => { if (state[key] !== "") params.set(key, state[key]); });
+      return params.toString();
+    };
+
+    const load = async () => {
+      rowsElement.innerHTML = '<tr><td colspan="16" class="inventory-loading">?????????</td></tr>';
+      try {
+        const result = await api(`${inventoryRoot.dataset.api}?${queryString()}`);
+        state.items = result.items;
+        state.total = result.total;
+        state.warehouse_id = String(result.selected_warehouse_id || "");
+        document.querySelectorAll("[data-zone-count]").forEach((node) => { node.textContent = String(result.zone_counts[node.dataset.zoneCount] || 0); });
+        document.querySelectorAll("[data-category-count]").forEach((node) => { node.textContent = String(result.category_counts[node.dataset.categoryCount] || 0); });
+        document.querySelectorAll("[data-summary]").forEach((node) => {
+          const value = result.summary[node.dataset.summary] ?? 0;
+          node.textContent = node.dataset.summary === "total_value" ? formatMoney(value) : Number(value).toLocaleString("zh-CN");
+        });
+        const first = state.total ? (state.page - 1) * state.page_size + 1 : 0;
+        const last = Math.min(state.page * state.page_size, state.total);
+        document.querySelector("#inventory-pagination-overview").textContent = `? ${first}-${last} ??? ${state.total.toLocaleString("zh-CN")} ???`;
+        document.querySelector("#inventory-page-label").textContent = `? ${state.page} ?`;
+        document.querySelector("#inventory-prev-page").disabled = state.page <= 1;
+        document.querySelector("#inventory-next-page").disabled = last >= state.total;
+        renderRows();
+        feedback.textContent = "";
+      } catch (error) {
+        rowsElement.innerHTML = `<tr><td colspan="16" class="inventory-loading">${escapeHtml(showError(error))}</td></tr>`;
+        feedback.textContent = showError(error);
+      }
+    };
+
+    const selectedRows = () => [...rowsElement.querySelectorAll(".inventory-row-select:checked")].map((input) => input.closest("tr"));
+    const updateSelectedCount = () => { document.querySelector("#inventory-selected-count").textContent = `?? ${selectedRows().length} ?`; };
+    const openCount = (row) => {
+      document.querySelector("#count-stock-id").value = row.dataset.stockId;
+      document.querySelector("#count-sku").textContent = row.dataset.sku;
+      document.querySelector("#count-quantity").value = row.querySelector('[data-column="total"]').textContent.trim();
       document.querySelector("#count-detail").value = "";
       document.querySelector("#count-error").textContent = "";
-      countModal.showModal();
+      document.querySelector("#count-modal").showModal();
       document.querySelector("#count-quantity").focus();
-    }));
-    countForm?.addEventListener("submit", async (event) => {
+    };
+    const closeCount = () => document.querySelector("#count-modal")?.close();
+    document.querySelectorAll("[data-close-count]").forEach((button) => button.addEventListener("click", closeCount));
+    document.querySelector("#count-form").addEventListener("submit", async (event) => {
       event.preventDefault();
       const stockId = document.querySelector("#count-stock-id").value;
       const quantity = Number(document.querySelector("#count-quantity").value);
-      const reason = document.querySelector("#count-reason").value;
       const detail = document.querySelector("#count-detail").value.trim();
-      const remarks = `${reason}${detail ? `：${detail}` : ""}`;
-      const errorElement = document.querySelector("#count-error");
-      if (!Number.isInteger(quantity) || quantity < 0) {
-        errorElement.textContent = "请输入不小于 0 的整数。";
-        return;
-      }
+      const error = document.querySelector("#count-error");
+      if (!Number.isInteger(quantity) || quantity < 0) { error.textContent = "???????????? 0 ????"; return; }
       try {
-        const stock = await api(`/api/erp/stocks/${stockId}/quick-adjust`, {
-          method: "POST", body: JSON.stringify({ new_quantity: quantity, remarks }),
-        });
-        const row = document.querySelector(`[data-stock-row] [data-count-button][data-stock-id="${CSS.escape(stockId)}"]`)?.closest("tr");
-        if (row) updateStockRow(row, stock);
-        updateCounts();
-        feedback.textContent = `${stock.sku} 盘点已记账`;
+        await api(`/api/erp/inventory/stocks/${stockId}/adjust`, { method: "POST", body: JSON.stringify({ new_quantity: quantity, remarks: detail || "??????" }) });
         closeCount();
-      } catch (error) {
-        errorElement.textContent = showError(error);
-      }
+        feedback.textContent = `${document.querySelector("#count-sku").textContent} ?????`;
+        await load();
+      } catch (failure) { error.textContent = showError(failure); }
     });
 
-    document.querySelectorAll("[data-location-button]").forEach((button) => button.addEventListener("click", async () => {
-      const previous = button.textContent.trim() === "设置货架位" ? "" : button.textContent.trim();
-      const location = window.prompt("输入货架位编码", previous);
-      if (location === null) return;
-      try {
-        const stock = await api(`/api/erp/stocks/${button.dataset.stockId}/location`, {
-          method: "POST", body: JSON.stringify({ location }),
-        });
-        button.textContent = stock.location || "设置货架位";
-        feedback.textContent = `${stock.sku} 货架位已更新`;
-      } catch (error) {
-        feedback.textContent = showError(error);
-      }
+    document.querySelector("#inventory-search-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      state.search_field = document.querySelector("#inventory-search-field").value;
+      state.keyword = document.querySelector("#inventory-keyword").value;
+      state.match_mode = document.querySelector("#inventory-match-mode").value;
+      state.min_available = document.querySelector("#inventory-min-available").value;
+      state.max_available = document.querySelector("#inventory-max-available").value;
+      state.min_total = document.querySelector("#inventory-min-total").value;
+      state.max_total = document.querySelector("#inventory-max-total").value;
+      state.page = 1;
+      load();
+    });
+    document.querySelector("#inventory-warehouse").addEventListener("change", (event) => { state.warehouse_id = event.target.value; state.page = 1; load(); });
+    document.querySelectorAll("[data-zone]").forEach((button) => button.addEventListener("click", () => {
+      state.zone = button.dataset.zone; state.page = 1;
+      document.querySelectorAll("[data-zone]").forEach((item) => { const active = item === button; item.classList.toggle("active", active); item.setAttribute("aria-selected", String(active)); });
+      load();
     }));
+    document.querySelectorAll("[data-category]").forEach((button) => button.addEventListener("click", () => {
+      state.category = button.dataset.category; state.page = 1;
+      document.querySelectorAll("[data-category]").forEach((item) => item.classList.toggle("active", item === button));
+      load();
+    }));
+    document.querySelector("#inventory-category-search").addEventListener("input", (event) => {
+      const term = event.target.value.trim().toLocaleLowerCase();
+      document.querySelectorAll("[data-category]").forEach((button) => { button.hidden = term && !button.textContent.toLocaleLowerCase().includes(term); });
+    });
+    document.querySelectorAll("[data-product-type]").forEach((button) => button.addEventListener("click", () => {
+      state.product_type = button.dataset.productType; state.page = 1;
+      document.querySelectorAll("[data-product-type]").forEach((item) => item.classList.toggle("active", item === button)); load();
+    }));
+    document.querySelectorAll("[data-product-status]").forEach((button) => button.addEventListener("click", () => {
+      state.product_status = button.dataset.productStatus; state.page = 1;
+      document.querySelectorAll("[data-product-status]").forEach((item) => item.classList.toggle("active", item === button)); load();
+    }));
+    document.querySelectorAll("[data-sort]").forEach((button) => button.addEventListener("click", () => {
+      if (state.sort === button.dataset.sort) state.sort_order = state.sort_order === "desc" ? "asc" : "desc";
+      else { state.sort = button.dataset.sort; state.sort_order = "desc"; }
+      state.page = 1;
+      document.querySelectorAll("[data-sort]").forEach((item) => { const active = item === button; item.classList.toggle("active", active); item.innerHTML = active ? `${escapeHtml(item.textContent.replace(/[??]/g, "").trim())} <span aria-hidden="true">${state.sort_order === "asc" ? "?" : "?"}</span>` : item.textContent.replace(/[??]/g, "").trim(); });
+      load();
+    }));
+    document.querySelector("#inventory-advanced-toggle").addEventListener("click", (event) => {
+      const panel = document.querySelector("#inventory-advanced"); const isOpen = panel.hidden;
+      panel.hidden = !isOpen; event.currentTarget.setAttribute("aria-expanded", String(isOpen));
+    });
+    document.querySelector("#inventory-columns-toggle").addEventListener("click", (event) => {
+      const menu = document.querySelector("#inventory-column-menu"); menu.hidden = !menu.hidden;
+      event.currentTarget.setAttribute("aria-expanded", String(!menu.hidden));
+    });
+    document.querySelectorAll("[data-column-toggle]").forEach((toggle) => toggle.addEventListener("change", applyColumnVisibility));
+    document.querySelector("#inventory-page-size").addEventListener("change", (event) => { state.page_size = Number(event.target.value); state.page = 1; load(); });
+    document.querySelector("#inventory-prev-page").addEventListener("click", () => { if (state.page > 1) { state.page -= 1; load(); } });
+    document.querySelector("#inventory-next-page").addEventListener("click", () => { if (state.page * state.page_size < state.total) { state.page += 1; load(); } });
+    document.querySelector("#inventory-select-all").addEventListener("change", (event) => {
+      rowsElement.querySelectorAll(".inventory-row-select").forEach((input) => { input.checked = event.target.checked; }); updateSelectedCount();
+    });
+    rowsElement.addEventListener("change", (event) => { if (event.target.matches(".inventory-row-select")) updateSelectedCount(); });
+    rowsElement.addEventListener("click", async (event) => {
+      const target = event.target.closest("button"); if (!target) return;
+      const row = target.closest("tr");
+      if (target.matches("[data-inventory-count]")) openCount(row);
+      if (target.matches("[data-inventory-location]")) {
+        const current = target.dataset.location || ""; const location = window.prompt("?????????????", current);
+        if (location === null) return;
+        try { await api(`/api/erp/inventory/stocks/${target.dataset.inventoryLocation}/location`, { method: "POST", body: JSON.stringify({ location }) }); feedback.textContent = `${row.dataset.sku} ??????`; await load(); }
+        catch (error) { feedback.textContent = showError(error); }
+      }
+      if (target.matches("[data-inventory-note]")) {
+        const remarks = window.prompt("???????"); if (remarks === null || !remarks.trim()) return;
+        try { await api(`/api/erp/inventory/stocks/${target.dataset.inventoryNote}/note`, { method: "POST", body: JSON.stringify({ remarks: remarks.trim() }) }); feedback.textContent = `${row.dataset.sku} ?????`; }
+        catch (error) { feedback.textContent = showError(error); }
+      }
+      if (target.matches("[data-inventory-ledger]")) await openLedger(row);
+    });
 
-    const drawer = document.querySelector("#ledger-drawer");
-    const backdrop = document.querySelector("#drawer-backdrop");
-    const closeDrawer = () => {
-      drawer.classList.remove("open");
-      drawer.setAttribute("aria-hidden", "true");
-      backdrop.hidden = true;
-    };
-    document.querySelector("#close-drawer")?.addEventListener("click", closeDrawer);
-    backdrop?.addEventListener("click", closeDrawer);
+    const drawer = document.querySelector("#ledger-drawer"); const backdrop = document.querySelector("#drawer-backdrop");
+    const closeDrawer = () => { drawer.classList.remove("open"); drawer.setAttribute("aria-hidden", "true"); backdrop.hidden = true; };
+    document.querySelector("#close-drawer").addEventListener("click", closeDrawer); backdrop.addEventListener("click", closeDrawer);
     document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeDrawer(); });
-    document.querySelectorAll("[data-ledger-button]").forEach((button) => button.addEventListener("click", async () => {
-      drawer.classList.add("open");
-      drawer.setAttribute("aria-hidden", "false");
-      backdrop.hidden = false;
-      document.querySelector("#ledger-sku").textContent = button.dataset.sku;
-      const content = document.querySelector("#ledger-content");
-      content.innerHTML = '<p class="erp-empty">正在读取流水…</p>';
+    const openLedger = async (row) => {
+      drawer.classList.add("open"); drawer.setAttribute("aria-hidden", "false"); backdrop.hidden = false;
+      document.querySelector("#ledger-sku").textContent = row.dataset.sku;
+      const content = document.querySelector("#ledger-content"); content.innerHTML = '<p class="erp-empty">???????</p>';
       try {
-        const result = await api(`/api/erp/stocks/${button.dataset.stockId}/transactions`);
-        content.innerHTML = result.transactions.length ? result.transactions.map((transaction) => {
-          const date = new Date(transaction.created_at).toLocaleString("zh-CN", { hour12: false });
-          const delta = Number(transaction.quantity_change);
-          return `<article class="ledger-entry"><div class="ledger-entry-top"><strong>${escapeHtml(transaction.transaction_type === "COUNT_ADJUSTMENT" ? "快捷盘点" : transaction.transaction_type)}</strong><b class="ledger-delta ${delta < 0 ? "negative" : ""}">${delta > 0 ? "+" : ""}${delta}</b></div><p>${escapeHtml(transaction.remarks)}</p><small>${transaction.quantity_before} → ${transaction.quantity_after} · ${escapeHtml(date)}</small></article>`;
-        }).join("") : '<p class="erp-empty">暂无出入库流水。</p>';
-      } catch (error) {
-        content.innerHTML = `<p class="form-error">${escapeHtml(showError(error))}</p>`;
+        const result = await api(`/api/erp/transactions?warehouse_id=${state.warehouse_id}&product_id=${row.dataset.productId}&limit=100`);
+        content.innerHTML = result.length ? result.map((transaction) => {
+          const delta = Number(transaction.quantity_change); const label = transaction.transaction_type === "????" ? "????" : transaction.transaction_type;
+          return `<article class="ledger-entry"><div class="ledger-entry-top"><strong>${escapeHtml(label)}</strong><b class="ledger-delta ${delta < 0 ? "negative" : ""}">${delta > 0 ? "+" : ""}${delta}</b></div><p>${escapeHtml(transaction.remarks || "")}</p><small>${transaction.quantity_before} ? ${transaction.quantity_after} ? ? ${formatDate(transaction.created_at)}</small></article>`;
+        }).join("") : '<p class="erp-empty">???????</p>';
+      } catch (error) { content.innerHTML = `<p class="form-error">${escapeHtml(showError(error))}</p>`; }
+    };
+
+    const csvForRows = (items) => {
+      const header = ["SKU", "????", "??", "???", "????", "??", "??", "??", "??", "??", "??CNY", "??CNY"];
+      const lines = [header, ...items.map((item) => [item.sku, item.name_zh, item.warehouse_name, item.location || "", item.safety_stock, item.in_transit, item.unshipped, item.reserved, item.available, item.total, item.unit_price, item.total_price])];
+      const csv = "\ufeff" + lines.map((line) => line.map((value) => `"${String(value ?? "").replaceAll('"', '""')}"`).join(",")).join("\r\n");
+      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); const link = document.createElement("a"); link.href = url; link.download = "warehouse-inventory.csv"; link.click(); URL.revokeObjectURL(url);
+    };
+    const exportFiltered = async () => {
+      try {
+        const items = []; const pages = Math.ceil(state.total / 100);
+        for (let page = 1; page <= pages; page += 1) {
+          const result = await api(`${inventoryRoot.dataset.api}?${queryString(page, 100)}`); items.push(...result.items);
+        }
+        csvForRows(items); feedback.textContent = `??? ${items.length} ?????`;
+      } catch (error) { feedback.textContent = showError(error); }
+    };
+    document.querySelectorAll("[data-export]").forEach((button) => button.addEventListener("click", () => button.dataset.export === "all" ? exportFiltered() : csvForRows(state.items)));
+    document.querySelector("#inventory-bulk-action").addEventListener("change", async (event) => {
+      const action = event.target.value; event.target.value = ""; if (!action) return;
+      const rows = selectedRows(); if (!rows.length) { feedback.textContent = "?????????"; return; }
+      if (action === "export") { csvForRows(rows.map((row) => { const item = state.items.find((entry) => String(entry.id) === row.dataset.stockId); return item; }).filter(Boolean)); return; }
+      if (action === "location") {
+        const location = window.prompt("?????????????????"); if (location === null) return;
+        try { for (const row of rows) await api(`/api/erp/inventory/stocks/${row.dataset.stockId}/location`, { method: "POST", body: JSON.stringify({ location }) }); feedback.textContent = `??? ${rows.length} ????`; await load(); }
+        catch (error) { feedback.textContent = showError(error); }
+        return;
       }
-    }));
+      if (action === "count") {
+        for (const row of rows) {
+          const item = state.items.find((entry) => String(entry.id) === row.dataset.stockId);
+          const value = window.prompt(`?? ${row.dataset.sku} ????????????????`, String(item.total));
+          if (value === null) break;
+          const quantity = Number(value); if (!Number.isInteger(quantity) || quantity < 0) { feedback.textContent = `${row.dataset.sku} ????????????????`; break; }
+          try { await api(`/api/erp/inventory/stocks/${row.dataset.stockId}/adjust`, { method: "POST", body: JSON.stringify({ new_quantity: quantity, remarks: "??????" }) }); }
+          catch (error) { feedback.textContent = `${row.dataset.sku}: ${showError(error)}`; break; }
+        }
+        await load();
+      }
+    });
+    document.querySelector("#inventory-search-form").addEventListener("keydown", (event) => { if (event.key === "Enter" && event.target.matches("input")) { event.preventDefault(); document.querySelector("#inventory-search-form").requestSubmit(); } });
+    load();
   }
 
-  function updateStockRow(row, stock) {
-    row.querySelector("[data-stock-on-hand]").textContent = String(stock.on_hand);
-    row.querySelector("[data-stock-reserved]").textContent = String(stock.reserved);
-    row.querySelector("[data-stock-available]").textContent = String(stock.available);
-    row.querySelector("[data-stock-incoming]").textContent = String(stock.incoming);
-    row.dataset.available = String(stock.available);
-    row.dataset.incoming = String(stock.incoming);
-    const available = row.querySelector(".stock-available");
-    available.classList.toggle("urgent", stock.available <= stock.reorder_threshold);
-  }
 })();

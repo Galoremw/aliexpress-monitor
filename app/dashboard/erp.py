@@ -12,12 +12,11 @@ from sqlalchemy.orm import Session
 from app.core.auth import require_page_auth
 from app.db.models import (
     CommodityProduct,
-    ErpStock,
-    InventoryStock,
     Product,
     ProductListingDraft,
     ProductSnapshot,
     PurchasingOrder,
+    Warehouse,
 )
 from app.db.session import get_db
 from app.services.online_listings_seed import (
@@ -166,26 +165,17 @@ def online_listings_page(
 
 @router.get("/inventory", response_class=HTMLResponse)
 def inventory_page(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
-    stocks = list(
-        db.scalars(
-            select(ErpStock)
-            .join(Product, Product.id == ErpStock.product_id)
-            .where(Product.status == "active")
-            .order_by(ErpStock.updated_at.desc(), ErpStock.id.desc())
-        )
-    )
-    rows = [
-        {
-            "stock": stock,
-            "product": db.get(Product, stock.product_id),
-            "image": next(iter(_product_images(db, stock.product_id)), None),
-        }
-        for stock in stocks
-    ]
+    warehouses = list(db.scalars(select(Warehouse).order_by(Warehouse.id)))
+    selected_warehouse = next((warehouse for warehouse in warehouses if warehouse.is_default), None)
+    selected_warehouse = selected_warehouse or (warehouses[0] if warehouses else None)
     return templates.TemplateResponse(
         request,
         "inventory.html",
-        {"request": request, "rows": rows},
+        {
+            "request": request,
+            "warehouses": warehouses,
+            "selected_warehouse_id": selected_warehouse.id if selected_warehouse else None,
+        },
     )
 
 

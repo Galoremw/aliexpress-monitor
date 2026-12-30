@@ -89,7 +89,7 @@ def test_inventory_migration_applies_from_previous_head(tmp_path: Path, monkeypa
 
     get_settings.cache_clear()
     config = Config("alembic.ini")
-    command.stamp(config, "20261106_0022")
+    command.upgrade(config, "20261106_0022")
     command.upgrade(config, "head")
 
     from sqlalchemy import create_engine
@@ -103,6 +103,7 @@ def test_inventory_migration_applies_from_previous_head(tmp_path: Path, monkeypa
         "inventory_stocks",
         "inventory_transactions",
     } <= tables
+    assert "remarks" in {column["name"] for column in inspect(engine).get_columns("inventory_stocks")}
     engine.dispose()
     get_settings.cache_clear()
 

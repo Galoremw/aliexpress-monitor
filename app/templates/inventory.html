@@ -1,54 +1,138 @@
 {% extends "base.html" %}
-{% block title %}快捷库存工作台{% endblock %}
-{% block styles %}<link rel="stylesheet" href="/static/erp.css?v=20261230-1">{% endblock %}
+{% block title %}仓库清单{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/erp.css?v=20261230-2">{% endblock %}
 {% block content %}
-<section class="page-heading erp-heading inventory-heading">
-  <div><p class="eyebrow">CONCISE INVENTORY</p><h1>快捷库存</h1><p>集中查看可用库存、在途数量和货架位，支持快速盘点与流水追溯。</p></div>
-  <a class="button" href="/commodity-products">商品编辑工作台</a>
-</section>
-<section class="erp-panel inventory-panel">
-  <nav class="inventory-tabs" aria-label="库存筛选" role="tablist">
-    <button type="button" class="inventory-tab active" data-filter="all">全部 <span data-count="all">0</span></button>
-    <button type="button" class="inventory-tab" data-filter="selling">在售商品 <span data-count="selling">0</span></button>
-    <button type="button" class="inventory-tab" data-filter="urgent">缺货告急 <span data-count="urgent">0</span></button>
-    <button type="button" class="inventory-tab" data-filter="incoming">在途待到货 <span data-count="incoming">0</span></button>
-  </nav>
-  <div class="inventory-toolbar"><span>库存数 {{ rows|length }}</span><span id="inventory-feedback" role="status" aria-live="polite"></span></div>
-  <div class="table-wrap inventory-table-wrap">
-    <table class="inventory-table">
-      <thead><tr><th>商品 / SKU</th><th>库存状态</th><th>货架位</th><th class="actions-cell">快捷操作</th></tr></thead>
-      <tbody id="inventory-rows">
-        {% for row in rows %}
-        {% set available = [0, row.stock.on_hand - row.stock.reserved]|max %}
-        <tr data-stock-row data-available="{{ available }}" data-incoming="{{ row.stock.incoming }}" data-threshold="{{ row.stock.reorder_threshold }}">
-          <td><div class="erp-product-cell inventory-product-cell">
-            {% if row.image %}<img class="erp-thumb" src="{{ row.image }}" alt="商品主图" loading="lazy">{% else %}<span class="erp-thumb erp-thumb-empty">无图</span>{% endif %}
-            <div><strong>{{ row.product.title or row.product.aliexpress_product_id }}</strong><small>{{ row.stock.sku }}{% if row.stock.specification %} · {{ row.stock.specification }}{% endif %}</small></div>
-          </div></td>
-          <td><div class="stock-pills">
-            <span class="stock-pill"><small>在库总数</small><b data-stock-on-hand>{{ row.stock.on_hand }}</b></span>
-            <span class="stock-pill"><small>待发占用</small><b data-stock-reserved>{{ row.stock.reserved }}</b></span>
-            <span class="stock-pill stock-available{% if available <= row.stock.reorder_threshold %} urgent{% endif %}"><small>可用库存</small><b data-stock-available>{{ available }}</b></span>
-            <span class="stock-pill"><small>在途待到货</small><b data-stock-incoming>{{ row.stock.incoming }}</b></span>
-          </div></td>
-          <td><button class="location-link" type="button" data-location-button data-stock-id="{{ row.stock.id }}">{{ row.stock.location or '设置货架位' }}</button></td>
-          <td class="actions-cell inventory-actions"><button class="button compact" type="button" data-count-button data-stock-id="{{ row.stock.id }}" data-sku="{{ row.stock.sku|e }}">快捷盘点</button><button class="button compact quiet" type="button" data-ledger-button data-stock-id="{{ row.stock.id }}" data-sku="{{ row.stock.sku|e }}">查看流水</button></td>
-        </tr>
-        {% else %}
-        <tr><td colspan="4" class="erp-empty">暂无库存 SKU。可通过 <code>POST /api/erp/stocks</code> 建立首条库存记录。</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
+<main class="inventory-workbench" aria-labelledby="inventory-title" data-api="/api/erp/inventory/workbench">
+  <header class="inventory-page-heading">
+    <div><p class="eyebrow">WAREHOUSE OPERATIONS</p><h1 id="inventory-title">仓库清单</h1><p>查看仓库实物库存、货架位置与库存价值。</p></div>
+    <a class="button" href="/commodity-products">商品档案</a>
+  </header>
+  <div class="inventory-app-shell">
+    <aside class="inventory-category-sidebar" aria-label="商品分类">
+      <div class="inventory-sidebar-title"><span>仓库清单</span><span class="inventory-sidebar-icon" aria-hidden="true">▤</span></div>
+      <label class="inventory-category-search" for="inventory-category-search">搜索分类名称</label>
+      <input id="inventory-category-search" type="search" placeholder="搜索分类名称" autocomplete="off">
+      <nav class="inventory-category-tree" aria-label="分类树">
+        <button type="button" class="inventory-category-node active" data-category="all"><span>所有分类</span><b data-category-count="all">0</b></button>
+        <button type="button" class="inventory-category-node" data-category="uncategorized"><span>未分类</span><b data-category-count="uncategorized">0</b></button>
+      </nav>
+      <p class="inventory-category-note">商品档案暂未设置分类，当前记录都归入“未分类”。</p>
+    </aside>
+
+    <section class="inventory-main" aria-label="库存工作台">
+      <div class="inventory-workspace-head">
+        <label for="inventory-warehouse">仓库</label>
+        <select id="inventory-warehouse" aria-label="选择仓库">
+          {% for warehouse in warehouses %}<option value="{{ warehouse.id }}" {% if warehouse.id == selected_warehouse_id %}selected{% endif %}>{{ warehouse.name }} ({{ warehouse.code }})</option>{% endfor %}
+        </select>
+        <span id="inventory-feedback" role="status" aria-live="polite"></span>
+      </div>
+
+      <nav class="inventory-zone-tabs" aria-label="仓库分区" role="tablist">
+        <button type="button" class="inventory-zone-tab active" data-zone="picking" role="tab" aria-selected="true">拣货区 <b data-zone-count="picking">0</b></button>
+        <button type="button" class="inventory-zone-tab" data-zone="defective" role="tab" aria-selected="false">次品区 <b data-zone-count="defective">0</b></button>
+        <button type="button" class="inventory-zone-tab" data-zone="all" role="tab" aria-selected="false">全部区 <b data-zone-count="all">0</b></button>
+      </nav>
+
+      <section class="inventory-filter-panel" aria-label="库存筛选">
+        <form id="inventory-search-form" class="inventory-search-row">
+          <label class="sr-only" for="inventory-search-field">搜索类型</label>
+          <select id="inventory-search-field" name="search_field">
+            <option value="sku">商品SKU</option><option value="code">商品编码</option><option value="name">商品名称</option>
+            <option value="shelf">货架位</option><option value="identifier">识别码</option><option value="remarks">备注</option>
+          </select>
+          <label class="sr-only" for="inventory-keyword">搜索库存</label>
+          <input id="inventory-keyword" name="keyword" type="search" maxlength="512" placeholder="多个SKU间用逗号或空格隔开，最多支持30个">
+          <label class="sr-only" for="inventory-match-mode">匹配模式</label>
+          <select id="inventory-match-mode" name="match_mode"><option value="fuzzy">模糊匹配</option><option value="exact">精确匹配</option></select>
+          <button class="button primary" type="submit">搜索</button>
+          <button class="button quiet" id="inventory-advanced-toggle" type="button" aria-expanded="false" aria-controls="inventory-advanced">高级搜索</button>
+          <div id="inventory-advanced" class="inventory-advanced" hidden>
+            <label for="inventory-min-available">可用库存</label><input id="inventory-min-available" type="number" min="0" placeholder="最低">
+            <span>至</span><label class="sr-only" for="inventory-max-available">可用库存最高</label><input id="inventory-max-available" type="number" min="0" placeholder="最高">
+            <label for="inventory-min-total">总量库存</label><input id="inventory-min-total" type="number" min="0" placeholder="最低">
+            <span>至</span><label class="sr-only" for="inventory-max-total">总量库存最高</label><input id="inventory-max-total" type="number" min="0" placeholder="最高">
+          </div>
+        </form>
+        <div class="inventory-filter-line"><span class="inventory-filter-label">商品类型</span>
+          <div class="inventory-filter-options" role="group" aria-label="商品类型">
+            <button type="button" class="inventory-chip active" data-product-type="all">全部</button>
+            <button type="button" class="inventory-chip" data-product-type="single">单个SKU</button>
+            <button type="button" class="inventory-chip" data-product-type="bundle">组合SKU</button>
+            <button type="button" class="inventory-chip" data-product-type="processing" disabled title="商品档案暂不支持加工 SKU 类型">加工SKU</button>
+            <button type="button" class="inventory-chip" data-product-type="multi_variant" disabled title="商品档案暂不支持多变种 SKU 类型">多变种SKU</button>
+          </div>
+        </div>
+        <div class="inventory-filter-line"><span class="inventory-filter-label">商品状态</span>
+          <div class="inventory-filter-options" role="group" aria-label="商品状态">
+            <button type="button" class="inventory-chip active" data-product-status="all">全部</button>
+            <button type="button" class="inventory-chip" data-product-status="selling">在售</button>
+            <button type="button" class="inventory-chip" data-product-status="hot" disabled title="当前库存目录没有销量指标">热销</button>
+            <button type="button" class="inventory-chip" data-product-status="new" disabled title="当前库存目录没有新品状态">新品</button>
+            <button type="button" class="inventory-chip" data-product-status="slow" disabled title="当前库存目录没有滞销指标">滞销</button>
+            <button type="button" class="inventory-chip" data-product-status="clearance" disabled title="当前库存目录没有清仓状态">清仓</button>
+            <button type="button" class="inventory-chip" data-product-status="stopped" disabled title="当前库存目录没有停售状态">停售</button>
+          </div>
+        </div>
+        <div class="inventory-filter-line inventory-sort-line"><span class="inventory-filter-label">排序</span>
+          <div class="inventory-filter-options" role="group" aria-label="库存排序">
+            <button type="button" class="inventory-sort active" data-sort="created">按创建时间 <span aria-hidden="true">↓</span></button>
+            <button type="button" class="inventory-sort" data-sort="updated">按更新时间</button><button type="button" class="inventory-sort" data-sort="sku">按SKU</button>
+            <button type="button" class="inventory-sort" data-sort="unshipped">按未发</button><button type="button" class="inventory-sort" data-sort="available">按可用库存</button>
+            <button type="button" class="inventory-sort" data-sort="total">按库存总量</button><button type="button" class="inventory-sort" data-sort="price">按单价</button>
+            <button type="button" class="inventory-sort" data-sort="value">按总价</button><button type="button" class="inventory-sort" data-sort="incoming">按采购在途</button>
+            <button type="button" class="inventory-sort" data-sort="shelf">按货架位</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="inventory-summary-strip" aria-label="仓库库存汇总">
+        <div class="inventory-summary-item"><span>库存总价值</span><strong>￥<span data-summary="total_value">0.00</span></strong></div>
+        <div class="inventory-summary-item"><span>库存总数</span><strong data-summary="total_quantity">0</strong></div>
+        <div class="inventory-summary-item"><span>可用库存总数</span><strong data-summary="available_quantity">0</strong></div>
+        <div class="inventory-summary-item inventory-summary-count"><span>SKU 数</span><strong data-summary="stock_count">0</strong></div>
+      </section>
+
+      <section class="inventory-data-panel" aria-label="仓库清单数据">
+        <div class="inventory-data-toolbar">
+          <div class="inventory-bulk-tools">
+            <label class="sr-only" for="inventory-bulk-action">批量操作</label>
+            <select id="inventory-bulk-action"><option value="">批量操作</option><option value="location">批量修改货架位</option><option value="count">批量盘点</option><option value="export">导出选中商品</option></select>
+            <span id="inventory-selected-count">已选 0 项</span>
+          </div>
+          <div class="inventory-data-actions">
+            <button type="button" class="button compact" id="inventory-columns-toggle" aria-expanded="false" aria-controls="inventory-column-menu">列设置</button>
+            <details class="inventory-menu"><summary class="button compact">添加商品至 <span aria-hidden="true">▾</span></summary><div class="inventory-menu-popover"><a href="/commodity-products">打开商品档案</a><span>创建库存记录请使用采购入库或库存 API。</span></div></details>
+            <details class="inventory-menu"><summary class="button compact">导入/导出 <span aria-hidden="true">▾</span></summary><div class="inventory-menu-popover"><button type="button" data-export="page">导出当前页 CSV</button><button type="button" data-export="all">导出当前筛选 CSV</button></div></details>
+            <span class="inventory-pagination-overview" id="inventory-pagination-overview">第 0-0 条，共 0 条记录</span>
+          </div>
+          <div class="inventory-column-menu" id="inventory-column-menu" hidden>
+            <strong>显示列</strong>
+            {% for key,label in [('warehouse','仓库位置'),('shelf','货架位'),('safety','安全库存'),('transit','在途库存'),('unshipped','未发数量'),('reserved','占用库存'),('available','可用库存'),('total','总量库存'),('sales','销量'),('unit','单价'),('total-price','总价'),('updated','更新时间'),('created','创建时间'),('actions','操作')] %}
+            <label><input type="checkbox" data-column-toggle="{{ key }}" checked> {{ label }}</label>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="inventory-table-scroll" tabindex="0" aria-label="可横向滚动的库存表格">
+          <table class="inventory-dense-table">
+            <thead>
+              <tr><th rowspan="2" class="inventory-select-cell"><input type="checkbox" id="inventory-select-all" aria-label="选择当前页全部商品"></th><th rowspan="2" data-column="product">商品信息</th><th rowspan="2" data-column="warehouse">仓库位置</th><th rowspan="2" data-column="shelf">货架位</th><th colspan="6" class="inventory-group-heading">库存情况</th><th rowspan="2" data-column="sales">销量<br><small>3 / 7 / 15 / 30 日</small></th><th rowspan="2" data-column="unit">单价 (CNY)</th><th rowspan="2" data-column="total-price">总价 (CNY)</th><th colspan="2" class="inventory-group-heading">时间</th><th rowspan="2" data-column="actions">操作</th></tr>
+              <tr><th data-column="safety">安全库存</th><th data-column="transit">在途库存</th><th data-column="unshipped">未发数量</th><th data-column="reserved">占用库存</th><th data-column="available">可用库存</th><th data-column="total">总量库存</th><th data-column="updated">更新时间</th><th data-column="created">创建时间</th></tr>
+            </thead>
+            <tbody id="inventory-rows"><tr><td colspan="16" class="inventory-loading">正在读取仓库库存…</td></tr></tbody>
+          </table>
+        </div>
+        <footer class="inventory-pagination"><span id="inventory-page-label">第 1 页</span><div><label for="inventory-page-size">每页</label><select id="inventory-page-size"><option value="100" selected>100条/页</option><option value="50">50条/页</option><option value="25">25条/页</option></select><button type="button" class="button compact" id="inventory-prev-page" aria-label="上一页">上一页</button><button type="button" class="button compact" id="inventory-next-page" aria-label="下一页">下一页</button></div></footer>
+      </section>
+    </section>
   </div>
-</section>
+</main>
 
 <dialog id="count-modal" class="count-modal">
-  <form method="dialog" id="count-form">
-    <div class="modal-heading"><div><p class="eyebrow">STOCKTAKE</p><h2>快捷盘点</h2><span id="count-sku"></span></div><button class="icon-button" value="cancel" aria-label="关闭">×</button></div>
-    <input type="hidden" id="count-stock-id">
-    <label class="erp-field" for="count-quantity">实物盘点数<input id="count-quantity" type="number" min="0" step="1" required></label>
-    <label class="erp-field" for="count-reason">调整原因<select id="count-reason"><option>清点差异</option><option>损耗</option><option>盘盈</option><option>盘亏</option><option value="other">其他</option></select></label>
-    <label class="erp-field" for="count-detail">备注（可选）<input id="count-detail" maxlength="350" placeholder="补充说明"></label>
+  <form id="count-form">
+    <div class="modal-heading"><div><p class="eyebrow">STOCKTAKE</p><h2>快速盘点</h2><span id="count-sku"></span></div><button class="icon-button" type="button" data-close-count aria-label="关闭">×</button></div>
+    <input type="hidden" id="count-stock-id"><label class="erp-field" for="count-quantity">实物盘点数<input id="count-quantity" type="number" min="0" step="1" required></label>
+    <label class="erp-field" for="count-detail">盘点备注<input id="count-detail" maxlength="350" placeholder="补充说明"></label>
     <p id="count-error" class="form-error" role="alert"></p>
     <div class="modal-actions"><button class="button" type="button" data-close-count>取消</button><button class="button primary" type="submit">确认调整</button></div>
   </form>
@@ -59,4 +143,4 @@
   <div id="ledger-content" class="ledger-content"><p class="erp-empty">选择商品查看流水</p></div>
 </aside>
 {% endblock %}
-{% block scripts %}<script src="/static/erp.js?v=20261230-1" defer></script>{% endblock %}
+{% block scripts %}<script src="/static/erp.js?v=20261230-2" defer></script>{% endblock %}

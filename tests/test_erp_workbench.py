@@ -107,4 +107,4 @@ def test_location_update_and_new_workbench_pages(client, db_session):
     assert location.json()["location"] == "B-02-04"
     assert "编辑 / AI优化" in client.get("/commodity-products").text
     assert "10 号半" in client.get(f"/commodity-products/{product.id}/edit").text
-    assert "快捷盘点" in client.get("/inventory").text
+    assert "仓库清单" in client.get("/inventory").text

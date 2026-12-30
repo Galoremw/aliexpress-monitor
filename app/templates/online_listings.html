@@ -9,6 +9,12 @@
     <div class="online-heading-meta"><span class="online-live-dot"></span>全托管商品大盘</div>
   </section>
 
+  <section class="online-listing-summary" aria-label="在售商品汇总">
+    <div><span>在售商品</span><strong data-listing-summary="selling_listings">0</strong><small>款商品</small></div>
+    <div><span>SKU 变种</span><strong data-listing-summary="variant_count">0</strong><small>个变种</small></div>
+    <div><span>变种库存</span><strong data-listing-summary="stock_total">0</strong><small>件</small></div>
+  </section>
+
   <section class="online-board" aria-label="在线商品筛选和列表">
     <div class="store-filter-row">
       <span class="filter-caption">店铺账号</span>
@@ -29,7 +35,8 @@
 
     <div class="listing-toolbar">
       <label class="listing-search"><span class="search-icon" aria-hidden="true"></span><input id="listingSearch" type="search" placeholder="输入标题、SKU编码或产品ID搜索" autocomplete="off"><kbd>⌕</kbd></label>
-      <label class="fulfillment-filter"><span>备货类型</span><select id="fulfillmentFilter"><option value="">全部</option><option value="国内履约">国内履约</option><option value="海外备货">海外备货</option></select></label>
+      <label class="fulfillment-filter"><span>类目</span><select id="categoryFilter"><option value="">全部类目</option></select></label>
+      <label class="fulfillment-filter"><span>履约方式</span><select id="fulfillmentFilter"><option value="">全部</option><option value="FULL_MANAGED">全托管</option></select></label>
       <div class="listing-result-total"><span id="resultTotal">0</span> 件商品</div>
     </div>
 
