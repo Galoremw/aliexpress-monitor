@@ -189,6 +189,7 @@
       document.querySelector(".store-tab.is-active")?.classList.remove("is-active");
       button.classList.add("is-active");
       state.store = button.dataset.store;
+      root.classList.toggle("has-store-filter", Boolean(state.store));
       state.page = 1;
       loadListings();
     });
