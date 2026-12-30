@@ -1,19 +1,174 @@
 """Inventory operations for the self-hosted ERP data foundation."""
 
-from decimal import Decimal
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+from typing import Any
 
-from sqlalchemy import Select, select
-from sqlalchemy.orm import Session
+from sqlalchemy import Select, func, select
+from sqlalchemy.orm import Session, joinedload
 
 from app.db.models import (
     CommodityProduct,
     InventoryStock,
     InventoryTransaction,
+    OnlineListing,
     WarehouseLocation,
 )
 
 
 RECEIPT_TYPES = {"3D打印入库", "采购入库"}
+
+
+@dataclass
+class ActiveInventoryReconciliationPlan:
+    """A reviewable plan to retain only positive stock for selling variant SKUs."""
+
+    active_skus: set[str]
+    stock_ids_to_delete: list[int]
+    zero_stock_rows_to_delete: int
+    non_selling_rows_to_delete: int
+    profile_updates: list[tuple[CommodityProduct, dict[str, Any]]]
+    incomplete_profile_skus: list[str]
+    retained_stock_row_count: int
+    retained_skus: set[str]
+    total_quantity: int
+    available_quantity: int
+    reserved_quantity: int
+    in_transit_quantity: int
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "selling_variant_sku_count": len(self.active_skus),
+            "retained_sku_count": len(self.retained_skus),
+            "retained_stock_row_count": self.retained_stock_row_count,
+            "zero_stock_rows_to_delete": self.zero_stock_rows_to_delete,
+            "non_selling_rows_to_delete": self.non_selling_rows_to_delete,
+            "stock_rows_to_delete": len(self.stock_ids_to_delete),
+            "product_profiles_to_update": len(self.profile_updates),
+            "incomplete_profile_skus": self.incomplete_profile_skus,
+            "total_quantity": self.total_quantity,
+            "available_quantity": self.available_quantity,
+            "reserved_quantity": self.reserved_quantity,
+            "in_transit_quantity": self.in_transit_quantity,
+        }
+
+
+def selling_variant_profiles(db: Session) -> dict[str, dict[str, Any]]:
+    """Return selling variant SKUs and safe profile fallbacks from newest listings."""
+    listings = db.scalars(
+        select(OnlineListing)
+        .where(OnlineListing.status == "SELLING")
+        .order_by(OnlineListing.updated_at.desc(), OnlineListing.id.desc())
+    )
+    profiles: dict[str, dict[str, Any]] = {}
+    for listing in listings:
+        variants = listing.variants_json if isinstance(listing.variants_json, list) else []
+        for variant in variants:
+            if not isinstance(variant, dict):
+                continue
+            sku = str(variant.get("sku_code") or variant.get("sku") or "").strip()
+            if not sku:
+                continue
+            profile = profiles.setdefault(sku, {})
+            title = str(listing.title or "").strip()
+            image_url = str(listing.image_url or "").strip()
+            if title and not profile.get("name_zh"):
+                profile["name_zh"] = title[:255]
+            if image_url and not profile.get("image_url"):
+                profile["image_url"] = image_url
+            raw_cost = variant.get("supply_cost") or variant.get("supply_price")
+            try:
+                cost_price = Decimal(str(raw_cost)) if raw_cost not in (None, "") else None
+            except (InvalidOperation, TypeError, ValueError):
+                cost_price = None
+            if cost_price is not None and cost_price > 0 and not profile.get("cost_price"):
+                profile["cost_price"] = cost_price
+    return profiles
+
+
+def plan_active_inventory_reconciliation(
+    db: Session, *, warehouse_id: int | None = None
+) -> ActiveInventoryReconciliationPlan:
+    """Plan deletion of zero/non-selling rows and fill missing active SKU profile fields."""
+    profiles = selling_variant_profiles(db)
+    active_skus = set(profiles)
+    stocks = list(
+        db.scalars(
+            select(InventoryStock).options(joinedload(InventoryStock.product)).order_by(
+                InventoryStock.id
+            )
+        )
+    )
+    if warehouse_id is not None:
+        stocks = [stock for stock in stocks if stock.warehouse_id == warehouse_id]
+    stock_ids_to_delete: list[int] = []
+    zero_rows = 0
+    non_selling_rows = 0
+    retained: list[InventoryStock] = []
+    for stock in stocks:
+        if stock.total_quantity <= 0:
+            stock_ids_to_delete.append(stock.id)
+            zero_rows += 1
+        elif stock.product.sku not in active_skus:
+            stock_ids_to_delete.append(stock.id)
+            non_selling_rows += 1
+        else:
+            retained.append(stock)
+
+    updates: list[tuple[CommodityProduct, dict[str, Any]]] = []
+    incomplete: list[str] = []
+    products_by_sku = {stock.product.sku: stock.product for stock in retained}
+    for sku, product in products_by_sku.items():
+        profile = profiles[sku]
+        changes: dict[str, Any] = {}
+        if not product.name_zh.strip() or product.name_zh.strip() == product.sku:
+            if profile.get("name_zh"):
+                changes["name_zh"] = profile["name_zh"]
+        if product.cost_price <= 0 and profile.get("cost_price"):
+            changes["cost_price"] = profile["cost_price"]
+        if not product.gallery_json and profile.get("image_url"):
+            changes["gallery_json"] = [profile["image_url"]]
+        if changes:
+            updates.append((product, changes))
+        resulting_name = changes.get("name_zh", product.name_zh)
+        resulting_cost = changes.get("cost_price", product.cost_price)
+        resulting_gallery = changes.get("gallery_json", product.gallery_json)
+        if (
+            not resulting_name.strip()
+            or resulting_name.strip() == sku
+            or resulting_cost <= 0
+            or not resulting_gallery
+        ):
+            incomplete.append(sku)
+
+    return ActiveInventoryReconciliationPlan(
+        active_skus=active_skus,
+        stock_ids_to_delete=stock_ids_to_delete,
+        zero_stock_rows_to_delete=zero_rows,
+        non_selling_rows_to_delete=non_selling_rows,
+        profile_updates=updates,
+        incomplete_profile_skus=sorted(incomplete),
+        retained_stock_row_count=len(retained),
+        retained_skus={stock.product.sku for stock in retained},
+        total_quantity=sum(stock.total_quantity for stock in retained),
+        available_quantity=sum(stock.available_quantity for stock in retained),
+        reserved_quantity=sum(stock.reserved_quantity for stock in retained),
+        in_transit_quantity=sum(stock.in_transit_quantity for stock in retained),
+    )
+
+
+def apply_active_inventory_reconciliation(
+    db: Session, plan: ActiveInventoryReconciliationPlan
+) -> None:
+    """Apply a previously reviewed reconciliation plan without committing the session."""
+    for product, changes in plan.profile_updates:
+        for field, value in changes.items():
+            setattr(product, field, value)
+    if plan.stock_ids_to_delete:
+        db.query(InventoryStock).filter(InventoryStock.id.in_(plan.stock_ids_to_delete)).delete(
+            synchronize_session=False
+        )
+    db.flush()
 
 
 def search_commodity_products(
