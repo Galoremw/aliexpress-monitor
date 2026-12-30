@@ -789,11 +789,7 @@ def inventory_workbench(
     items = []
     for stock in rows:
         product = stock.product
-        gallery = product.gallery_json if isinstance(product.gallery_json, list) else []
-        image_url = next(
-            (image for image in gallery if isinstance(image, str) and image.startswith(("https://", "http://"))),
-            None,
-        )
+        image_url = product_image_url(product.gallery_json)
         items.append(
             {
                 "id": stock.id,

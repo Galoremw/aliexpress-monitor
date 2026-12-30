@@ -60,6 +60,7 @@
     productCell.className = "listing-product-cell";
     const image = document.createElement("img");
     image.className = "listing-thumb";
+    image.referrerPolicy = "no-referrer";
     image.src = listing.image_url || "https://placehold.co/72x72/f1f4f2/587267?text=ITEM";
     image.alt = "";
     image.loading = "lazy";

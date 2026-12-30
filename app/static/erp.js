@@ -111,7 +111,7 @@
     const typeLabel = (value) => value === "BUNDLE" ? "组合SKU" : "单品SKU";
     const valueText = (value) => escapeHtml(value === null || value === undefined || value === "" ? "-" : value);
     const imageMarkup = (item) => item.image_url
-      ? `<img class="inventory-product-image" src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.name_zh || item.sku)}" loading="lazy">`
+      ? `<img class="inventory-product-image" referrerpolicy="no-referrer" src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.name_zh || item.sku)}" loading="lazy">`
       : '<span class="inventory-image-empty" aria-label="暂无图片">无图</span>';
 
     const renderRows = () => {
