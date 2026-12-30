@@ -215,3 +215,22 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+.proc-help { margin: 0 0 14px; color: #687384; font-size: 13px; line-height: 1.6; }
+.proc-toolbar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.proc-subrow { display: block; margin-top: 4px; color: #6b7685; font-size: 12px; }
+.proc-field-wide { grid-column: 1 / -1; }
+.proc-check { display: flex !important; align-items: center; gap: 9px; }
+.proc-check input { width: auto !important; accent-color: #1959d1; }
+.proc-file-field { display: grid; gap: 8px; margin: 14px 0; font-weight: 600; }
+.proc-import-preview { max-height: 340px; overflow: auto; border: 1px solid #e3e8ef; border-radius: 10px; padding: 12px; }
+.proc-import-table { width: 100%; min-width: 650px; border-collapse: collapse; font-size: 12px; }
+.proc-import-table th, .proc-import-table td { padding: 8px; text-align: left; border-bottom: 1px solid #edf0f4; vertical-align: top; }
+.proc-audit { margin-top: 18px; padding: 12px 14px; border-radius: 10px; background: #f7f9fc; }
+.proc-audit h3 { margin: 0 0 8px; font-size: 14px; }
+.proc-audit p { margin: 6px 0; color: #5b6573; font-size: 12px; }
+.proc-table td a { color: #1555b5; text-decoration: underline; text-underline-offset: 2px; }
+@media (max-width: 720px) {
+  .proc-toolbar-actions { width: 100%; }
+  .proc-toolbar-actions button { flex: 1 1 auto; }
+  .proc-field-wide { grid-column: auto; }
+}

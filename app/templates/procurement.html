@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}采购工作台 · AliExpress 竞品监控{% endblock %}
-{% block styles %}<link rel="stylesheet" href="/static/procurement.css?v=20261230-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/procurement.css?v=20261230-2">{% endblock %}
 {% block content %}
 <section class="proc-page" aria-labelledby="procurement-title">
   <header class="proc-heading">
@@ -19,6 +19,20 @@
     <article class="proc-kpi"><span>待入库采购单</span><strong id="kpi-receipts">0</strong><small>已部分验收，仍有未入库数量</small></article>
   </section>
 
+  <section class="proc-panel proc-demand-panel" aria-labelledby="proc-demand-title">
+    <div class="proc-list-heading">
+      <div><h2 id="proc-demand-title">采购需求建议</h2><span id="proc-demand-count" aria-live="polite">正在汇总待发货订单与低库存 SKU…</span></div>
+      <button class="proc-secondary" id="proc-demand-refresh" type="button">刷新需求</button>
+    </div>
+    <p class="proc-help">数量由待发货 AliExpress 订单和目标仓库低库存合计，并按默认 1688 货源起订量取整。打开货源链接和登记采购单均由操作员完成。</p>
+    <div class="proc-table-wrap">
+      <table class="proc-table">
+        <thead><tr><th>店铺 / AliExpress SKU</th><th>ERP SKU</th><th>待发货</th><th>低库存缺口</th><th>建议采购</th><th>默认货源 / 估算</th><th>操作</th></tr></thead>
+        <tbody id="proc-demand-rows"><tr><td colspan="7" class="proc-empty">正在读取采购需求…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
   <nav class="proc-tabs" aria-label="采购生命周期">
     <button type="button" data-tab="all" aria-pressed="true">全部 <span data-count="all">0</span></button>
     <button type="button" data-tab="draft" aria-pressed="false">草稿箱 <span data-count="draft">0</span></button>
@@ -28,6 +42,7 @@
     <button type="button" data-tab="cancelled" aria-pressed="false">已取消 <span data-count="cancelled">0</span></button>
     <button type="button" data-tab="pending_receipt" aria-pressed="false">待入库 <span data-count="partially_received">0</span></button>
     <button type="button" data-tab="received" aria-pressed="false">已入库 <span data-count="received">0</span></button>
+    <button type="button" data-tab="reconciled" aria-pressed="false">已对账 <span data-count="reconciled">0</span></button>
   </nav>
 
   <section class="proc-panel" aria-label="采购筛选与列表">
@@ -48,11 +63,29 @@
     </div>
     <div class="proc-table-wrap">
       <table class="proc-table">
-        <thead><tr><th scope="col">采购单 / 商品信息</th><th scope="col">付款与费用</th><th scope="col">供应商与物流</th><th scope="col">目标仓库</th><th scope="col">时间与状态</th><th scope="col">操作</th></tr></thead>
+        <thead><tr><th scope="col">采购单 / 商品信息</th><th scope="col">费用与录单状态</th><th scope="col">供应商与物流</th><th scope="col">目标仓库</th><th scope="col">时间与状态</th><th scope="col">操作</th></tr></thead>
         <tbody id="proc-order-rows"><tr><td colspan="6" class="proc-empty">正在读取采购订单…</td></tr></tbody>
       </table>
     </div>
     <div class="proc-pagination"><span id="proc-page-label">第 1 页</span><div><button class="proc-secondary" id="proc-prev" type="button" disabled>上一页</button><button class="proc-secondary" id="proc-next" type="button" disabled>下一页</button></div></div>
+  </section>
+
+  <section class="proc-panel" aria-labelledby="proc-mappings-title">
+    <div class="proc-list-heading">
+      <div><h2 id="proc-mappings-title">AliExpress SKU / 1688 货源映射</h2><span id="proc-mapping-count" aria-live="polite">正在加载映射…</span></div>
+      <div class="proc-toolbar-actions">
+        <button class="proc-secondary" id="proc-mapping-derive" type="button">从现有采购记录生成候选</button>
+        <button class="proc-secondary" id="proc-mapping-import" type="button">CSV / XLSX 导入</button>
+        <button class="proc-primary" id="new-mapping" type="button">新增映射</button>
+      </div>
+    </div>
+    <p class="proc-help">导入和历史采购记录生成的货源不会自动设为默认。检查 SKU、规格、起订量和报价后，手动选择每个店铺 SKU 的默认货源。</p>
+    <div class="proc-table-wrap">
+      <table class="proc-table">
+        <thead><tr><th>店铺 / AliExpress SKU</th><th>ERP SKU / 商品</th><th>1688 商品 / 规格</th><th>供应商</th><th>单价 / 起订量</th><th>货源状态</th><th>操作</th></tr></thead>
+        <tbody id="proc-mapping-rows"><tr><td colspan="7" class="proc-empty">正在读取 SKU 映射…</td></tr></tbody>
+      </table>
+    </div>
   </section>
 </section>
 
@@ -83,6 +116,46 @@
   </form>
 </dialog>
 
+<dialog class="proc-dialog" id="mapping-dialog" aria-labelledby="mapping-dialog-title">
+  <form id="mapping-form">
+    <div class="proc-dialog-head"><div><p class="proc-eyebrow">SKU SOURCE MAPPING</p><h2 id="mapping-dialog-title">新增货源映射</h2></div><button class="proc-close" type="button" data-close-dialog aria-label="关闭映射表单">关闭</button></div>
+    <div class="proc-dialog-body">
+      <div class="proc-form-grid">
+        <label><span>ERP 商品 SKU <b>*</b></span><select name="product_id" required><option value="">选择 ERP 商品</option></select></label>
+        <label><span>AliExpress 店铺 <b>*</b></span><input name="store_name" required maxlength="255"></label>
+        <label><span>Listing 商品 ID</span><input name="listing_product_id" maxlength="128"></label>
+        <label><span>AliExpress 平台 SKU <b>*</b></span><input name="platform_sku" required maxlength="128"></label>
+        <label><span>变体 / 规格键</span><input name="variant_key" maxlength="255"></label>
+        <label><span>1688 Offer ID</span><input name="source_offer_id" maxlength="128"></label>
+        <label class="proc-field-wide"><span>1688 商品链接 <b>*</b></span><input name="source_offer_url" type="url" maxlength="2048" placeholder="https://detail.1688.com/offer/..." required></label>
+        <label class="proc-field-wide"><span>1688 商品标题</span><input name="source_item_title" maxlength="512"></label>
+        <label class="proc-field-wide"><span>结构化规格（JSON）</span><textarea name="spec_values" rows="3" placeholder='{"颜色":"黑色","尺寸":"M"}'>{}</textarea></label>
+        <label><span>货源单价 <b>*</b></span><input name="unit_price" type="number" min="0" step="0.0001" required></label>
+        <label><span>币种</span><input name="currency" value="CNY" minlength="3" maxlength="8" required></label>
+        <label><span>起订量</span><input name="moq" type="number" min="1" step="1" value="1" required></label>
+        <label><span>供应商 <b>*</b></span><input name="supplier_name" required maxlength="255"></label>
+        <label><span>旺旺</span><input name="wangwang" maxlength="128"></label>
+        <label class="proc-field-wide"><span>备注</span><textarea name="notes" rows="2"></textarea></label>
+        <label class="proc-check"><input name="is_active" type="checkbox" checked><span>启用货源</span></label>
+        <label class="proc-check"><input name="is_default" type="checkbox"><span>设为该店铺 SKU 的默认货源</span></label>
+      </div>
+      <p class="proc-form-error" id="mapping-error" role="alert"></p>
+    </div>
+    <footer class="proc-dialog-foot"><button class="proc-secondary" type="button" data-close-dialog>取消</button><button class="proc-primary" type="submit" id="save-mapping">保存映射</button></footer>
+  </form>
+</dialog>
+
+<dialog class="proc-dialog" id="mapping-import-dialog" aria-labelledby="mapping-import-title">
+  <div class="proc-dialog-head"><div><p class="proc-eyebrow">BULK SKU MAPPING</p><h2 id="mapping-import-title">批量导入映射</h2></div><button class="proc-close" type="button" data-close-dialog aria-label="关闭导入">关闭</button></div>
+  <div class="proc-dialog-body">
+    <p class="proc-help">支持 CSV 和 XLSX。列名使用英文模板；预览会逐行校验 ERP 商品、1688 链接、数量与默认货源冲突。</p>
+    <p><a class="proc-link" href="/api/procurement/mappings/import/template.csv">下载 CSV 模板</a></p>
+    <label class="proc-file-field"><span>选择文件</span><input id="proc-mapping-file" type="file" accept=".csv,.xlsx"></label>
+    <div id="proc-mapping-import-preview" class="proc-import-preview" aria-live="polite"><p>选择文件后会显示预览和逐行错误。</p></div>
+  </div>
+  <footer class="proc-dialog-foot"><button class="proc-secondary" type="button" data-close-dialog>关闭</button><button class="proc-primary" id="proc-mapping-import-commit" type="button" disabled>导入有效行</button></footer>
+</dialog>
+
 <div class="proc-toast" id="proc-toast" role="status" aria-live="polite"></div>
 {% endblock %}
-{% block scripts %}<script src="/static/procurement.js?v=20261230-1" defer></script>{% endblock %}
+{% block scripts %}<script src="/static/procurement.js?v=20261230-2" defer></script>{% endblock %}

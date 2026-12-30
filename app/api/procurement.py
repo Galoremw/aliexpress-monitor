@@ -15,6 +15,7 @@ from app.core.auth import require_authenticated
 from app.db.models import (
     CommodityProduct,
     InventoryStock,
+    ProcurementOrderAudit,
     PurchasingOrder,
     PurchasingOrderItem,
     Warehouse,
@@ -36,14 +37,15 @@ TAB_STATUSES = {
     "completed": ("completed",),
     "cancelled": ("cancelled",),
     "pending_receipt": ("partially_received",),
-    "received": ("partially_received", "completed"),
+    "received": ("partially_received", "completed", "reconciled"),
+    "reconciled": ("reconciled",),
 }
 
 
 class DraftItemInput(BaseModel):
     product_id: int = Field(gt=0)
     supplier_sku_title: str | None = Field(default=None, max_length=255)
-    supplier_product_url: str | None = Field(default=None, max_length=512)
+    supplier_product_url: str | None = Field(default=None, max_length=2048)
     quantity_ordered: int = Field(gt=0, le=1_000_000)
     unit_price: Decimal = Field(ge=0, max_digits=10, decimal_places=4)
 
@@ -67,6 +69,7 @@ class ArrivedItemInput(BaseModel):
 
 class ArrivalInput(BaseModel):
     items: list[ArrivedItemInput] = Field(min_length=1, max_length=100)
+    idempotency_key: str = Field(default_factory=lambda: uuid4().hex, min_length=8, max_length=128)
 
 
 class ReceiptItemInput(BaseModel):
@@ -82,6 +85,21 @@ class ReceiptInput(BaseModel):
     shelf_code: str | None = Field(default=None, min_length=1, max_length=64)
     operator_name: str | None = Field(default=None, max_length=128)
     remarks: str | None = Field(default=None, max_length=1000)
+    idempotency_key: str = Field(default_factory=lambda: uuid4().hex, min_length=8, max_length=128)
+
+
+class RecordOrderedItemInput(BaseModel):
+    item_id: int = Field(gt=0)
+    quantity: int = Field(gt=0, le=1_000_000)
+    unit_price: Decimal = Field(ge=0, max_digits=10, decimal_places=4)
+
+
+class RecordOrderedInput(BaseModel):
+    external_order_id: str = Field(min_length=1, max_length=64)
+    ordered_at: datetime
+    operator_name: str | None = Field(default=None, max_length=128)
+    note: str | None = Field(default=None, max_length=2000)
+    items: list[RecordOrderedItemInput] = Field(min_length=1, max_length=100)
 
 
 def _default_warehouse(db: Session) -> Warehouse | None:
@@ -96,6 +114,7 @@ def _order_query():
     return select(PurchasingOrder).options(
         joinedload(PurchasingOrder.target_warehouse),
         selectinload(PurchasingOrder.items).joinedload(PurchasingOrderItem.product),
+        selectinload(PurchasingOrder.audit_events),
     )
 
 
@@ -122,6 +141,11 @@ def _order_read(order: PurchasingOrder) -> dict[str, object]:
                 "image_url": image_url,
                 "supplier_sku_title": item.supplier_sku_title,
                 "supplier_product_url": item.supplier_product_url,
+                "procurement_mapping_id": item.procurement_mapping_id,
+                "source_store_name": item.source_store_name,
+                "source_listing_product_id": item.source_listing_product_id,
+                "source_platform_sku": item.source_platform_sku,
+                "source_variant_key": item.source_variant_key,
                 "quantity_ordered": item.quantity_ordered,
                 "quantity_received": item.quantity_received,
                 "quantity_remaining": item.quantity_ordered - item.quantity_received,
@@ -142,6 +166,8 @@ def _order_read(order: PurchasingOrder) -> dict[str, object]:
         "shipping_fee": order.shipping_fee,
         "procurement_total": order.total_amount + order.shipping_fee,
         "external_order_id": order.external_order_id,
+        "ordered_at": order.ordered_at,
+        "reconciled_at": order.reconciled_at,
         "tracking_number": order.tracking_number,
         "carrier_name": order.carrier_name,
         "operator": order.operator,
@@ -151,7 +177,39 @@ def _order_read(order: PurchasingOrder) -> dict[str, object]:
         "items": items,
         "total_quantity": sum(item["quantity_ordered"] for item in items),
         "received_quantity": sum(item["quantity_received"] for item in items),
+        "audit_events": [
+            {
+                "event_type": event.event_type,
+                "from_status": event.from_status,
+                "to_status": event.to_status,
+                "payload": event.payload_json,
+                "created_at": event.created_at,
+            }
+            for event in order.audit_events
+        ],
     }
+
+
+def _audit_transition(
+    db: Session,
+    order: PurchasingOrder,
+    *,
+    event_key: str,
+    event_type: str,
+    from_status: str | None,
+    to_status: str,
+    payload: dict[str, object] | None = None,
+) -> None:
+    db.add(
+        ProcurementOrderAudit(
+            po_id=order.id,
+            event_key=event_key,
+            event_type=event_type,
+            from_status=from_status,
+            to_status=to_status,
+            payload_json=payload or {},
+        )
+    )
 
 
 def _get_order(db: Session, order_id: int, *, lock: bool = False) -> PurchasingOrder:
@@ -263,7 +321,7 @@ def procurement_summary(
 
 @router.get("/orders")
 def procurement_orders(
-    tab: str = Query(default="all", pattern="^(all|draft|review|transit|completed|cancelled|pending_receipt|received)$"),
+    tab: str = Query(default="all", pattern="^(all|draft|review|transit|completed|cancelled|pending_receipt|received|reconciled)$"),
     keyword: str | None = Query(default=None, max_length=256),
     warehouse_id: int | None = Query(default=None, ge=1),
     operator: str | None = Query(default=None, max_length=64),
@@ -387,6 +445,16 @@ def create_procurement_draft(
         ],
     )
     db.add(order)
+    db.flush()
+    _audit_transition(
+        db,
+        order,
+        event_key="created",
+        event_type="draft_created",
+        from_status=None,
+        to_status="draft",
+        payload={"item_count": len(payload.items)},
+    )
     db.commit()
     return _order_read(_get_order(db, order.id))
 
@@ -394,9 +462,106 @@ def create_procurement_draft(
 @router.post("/orders/{order_id}/submit")
 def submit_procurement_order(order_id: int, db: Session = Depends(get_db)) -> dict[str, object]:
     order = _get_order(db, order_id, lock=True)
+    if order.status == "ordered_unpaid" and any(
+        event.event_key == "submit" for event in order.audit_events
+    ):
+        return _order_read(order)
     if order.status != "draft":
         raise HTTPException(status_code=409, detail="只有草稿采购单可以提交审核")
+    previous_status = order.status
     order.status = "ordered_unpaid"
+    _audit_transition(
+        db,
+        order,
+        event_key="submit",
+        event_type="submitted_for_review",
+        from_status=previous_status,
+        to_status=order.status,
+    )
+    db.commit()
+    return _order_read(_get_order(db, order_id))
+
+
+@router.post("/orders/{order_id}/record-order")
+def record_supplier_order(
+    order_id: int, payload: RecordOrderedInput, db: Session = Depends(get_db)
+) -> dict[str, object]:
+    order = _get_order(db, order_id, lock=True)
+    external_order_id = payload.external_order_id.strip()
+    if not external_order_id:
+        raise HTTPException(status_code=422, detail="1688 订单号不能为空")
+    previous_record = db.scalar(
+        select(ProcurementOrderAudit).where(
+            ProcurementOrderAudit.po_id == order_id,
+            ProcurementOrderAudit.event_key == "record_order",
+        )
+    )
+    if previous_record is not None:
+        if previous_record.payload_json.get("external_order_id") == external_order_id:
+            return _order_read(order)
+        raise HTTPException(status_code=409, detail="此采购草稿已登记了另一张供应商订单")
+    if order.status != "draft":
+        raise HTTPException(status_code=409, detail="只有采购草稿可以登记供应商订单")
+    if len({item.item_id for item in payload.items}) != len(payload.items):
+        raise HTTPException(status_code=422, detail="同一采购明细不能重复提交")
+    item_map = {item.id: item for item in order.items}
+    if {item.item_id for item in payload.items} != set(item_map):
+        raise HTTPException(status_code=422, detail="请为采购单中的每项商品填写实际数量和单价")
+    for actual in payload.items:
+        item = item_map.get(actual.item_id)
+        if item is None:
+            raise HTTPException(status_code=422, detail="采购明细不属于此采购单")
+        mapping = item.procurement_mapping
+        if mapping is not None and actual.quantity < mapping.moq:
+            raise HTTPException(status_code=422, detail=f"{item.product.sku} 数量不能低于起订量 {mapping.moq}")
+    if payload.ordered_at.tzinfo is None:
+        ordered_at = payload.ordered_at.replace(tzinfo=timezone.utc)
+    else:
+        ordered_at = payload.ordered_at.astimezone(timezone.utc)
+    actual_total = Decimal("0")
+    for actual in payload.items:
+        item = item_map[actual.item_id]
+        item.quantity_ordered = actual.quantity
+        item.unit_price = actual.unit_price
+        actual_total += actual.unit_price * actual.quantity
+        stock = _quantity_in_transit(db, order.target_warehouse_id, item.product_id)
+        if stock is None:
+            stock = InventoryStock(
+                warehouse_id=order.target_warehouse_id,
+                product_id=item.product_id,
+                total_quantity=0,
+                reserved_quantity=0,
+                available_quantity=0,
+                in_transit_quantity=0,
+                safety_stock_min=0,
+            )
+            db.add(stock)
+            db.flush()
+        stock.in_transit_quantity += actual.quantity
+    previous_status = order.status
+    order.external_order_id = external_order_id
+    order.ordered_at = ordered_at
+    order.operator = payload.operator_name or order.operator
+    if payload.note:
+        order.note = payload.note if not order.note else f"{order.note}\n{payload.note}"
+    order.total_amount = actual_total
+    order.status = "pending_arrival"
+    _audit_transition(
+        db,
+        order,
+        event_key="record_order",
+        event_type="supplier_order_recorded",
+        from_status=previous_status,
+        to_status=order.status,
+        payload={
+            "external_order_id": order.external_order_id,
+            "ordered_at": ordered_at.isoformat(),
+            "items": [
+                {"item_id": item.id, "quantity": item.quantity_ordered, "unit_price": str(item.unit_price)}
+                for item in order.items
+            ],
+        },
+    )
     db.commit()
     return _order_read(_get_order(db, order_id))
 
@@ -404,6 +569,10 @@ def submit_procurement_order(order_id: int, db: Session = Depends(get_db)) -> di
 @router.post("/orders/{order_id}/mark-paid")
 def mark_procurement_order_paid(order_id: int, db: Session = Depends(get_db)) -> dict[str, object]:
     order = _get_order(db, order_id, lock=True)
+    if order.status == "pending_arrival" and any(
+        event.event_key == "mark_paid" for event in order.audit_events
+    ):
+        return _order_read(order)
     if order.status != "ordered_unpaid":
         raise HTTPException(status_code=409, detail="只有待审核采购单可以确认付款并转为在途")
     for item in order.items:
@@ -421,7 +590,16 @@ def mark_procurement_order_paid(order_id: int, db: Session = Depends(get_db)) ->
             db.add(stock)
             db.flush()
         stock.in_transit_quantity += item.quantity_ordered
+    previous_status = order.status
     order.status = "pending_arrival"
+    _audit_transition(
+        db,
+        order,
+        event_key="mark_paid",
+        event_type="legacy_paid_and_transit",
+        from_status=previous_status,
+        to_status=order.status,
+    )
     db.commit()
     return _order_read(_get_order(db, order_id))
 
@@ -431,8 +609,19 @@ def mark_procurement_order_arrived(
     order_id: int, payload: ArrivalInput, db: Session = Depends(get_db)
 ) -> dict[str, object]:
     order = _get_order(db, order_id, lock=True)
+    event_key = f"arrived:{payload.idempotency_key}"
+    prior_event = db.scalar(
+        select(ProcurementOrderAudit).where(
+            ProcurementOrderAudit.po_id == order_id,
+            ProcurementOrderAudit.event_key == event_key,
+        )
+    )
+    if prior_event is not None:
+        return _order_read(order)
     if order.status not in {"pending_arrival", "partially_received"}:
         raise HTTPException(status_code=409, detail="当前状态不能登记到货数量")
+    if len({item.item_id for item in payload.items}) != len(payload.items):
+        raise HTTPException(status_code=422, detail="同一明细不能重复提交")
     items = {item.id: item for item in order.items}
     for received in payload.items:
         item = items.get(received.item_id)
@@ -461,10 +650,20 @@ def mark_procurement_order_arrived(
             operator_name=order.operator,
         )
         item.quantity_received += received.quantity
+    previous_status = order.status
     order.status = (
         "completed"
         if all(item.quantity_received == item.quantity_ordered for item in order.items)
         else "partially_received"
+    )
+    _audit_transition(
+        db,
+        order,
+        event_key=event_key,
+        event_type="receipt_recorded",
+        from_status=previous_status,
+        to_status=order.status,
+        payload={"items": [{"item_id": item.item_id, "quantity": item.quantity} for item in payload.items]},
     )
     db.commit()
     return _order_read(_get_order(db, order_id))
@@ -475,6 +674,15 @@ def receive_procurement_order(
     order_id: int, payload: ReceiptInput, db: Session = Depends(get_db)
 ) -> dict[str, object]:
     order = _get_order(db, order_id, lock=True)
+    event_key = f"receive:{payload.idempotency_key}"
+    prior_event = db.scalar(
+        select(ProcurementOrderAudit).where(
+            ProcurementOrderAudit.po_id == order_id,
+            ProcurementOrderAudit.event_key == event_key,
+        )
+    )
+    if prior_event is not None:
+        return _order_read(order)
     if order.status not in {"pending_arrival", "partially_received"}:
         raise HTTPException(status_code=409, detail="当前采购单不能验收入库")
     item_map = {item.id: item for item in order.items}
@@ -538,10 +746,42 @@ def receive_procurement_order(
             location_id=location.id,
         )
         item.quantity_received += receipt.quantity
+    previous_status = order.status
     order.status = (
         "completed"
         if all(item.quantity_received == item.quantity_ordered for item in order.items)
         else "partially_received"
+    )
+    _audit_transition(
+        db,
+        order,
+        event_key=event_key,
+        event_type="inventory_received",
+        from_status=previous_status,
+        to_status=order.status,
+        payload={"items": [{"item_id": item.item_id, "quantity": item.quantity} for item in quantities]},
+    )
+    db.commit()
+    return _order_read(_get_order(db, order_id))
+
+
+@router.post("/orders/{order_id}/reconcile")
+def reconcile_procurement_order(order_id: int, db: Session = Depends(get_db)) -> dict[str, object]:
+    order = _get_order(db, order_id, lock=True)
+    if order.status == "reconciled":
+        return _order_read(order)
+    if order.status != "completed":
+        raise HTTPException(status_code=409, detail="只有全部商品已入库的采购单可以对账完成")
+    previous_status = order.status
+    order.status = "reconciled"
+    order.reconciled_at = datetime.now(timezone.utc)
+    _audit_transition(
+        db,
+        order,
+        event_key="reconcile",
+        event_type="inventory_reconciled",
+        from_status=previous_status,
+        to_status=order.status,
     )
     db.commit()
     return _order_read(_get_order(db, order_id))
@@ -550,6 +790,8 @@ def receive_procurement_order(
 @router.post("/orders/{order_id}/cancel")
 def cancel_procurement_order(order_id: int, db: Session = Depends(get_db)) -> dict[str, object]:
     order = _get_order(db, order_id, lock=True)
+    if order.status == "cancelled":
+        return _order_read(order)
     if order.status not in {"draft", "ordered_unpaid", "pending_arrival"}:
         raise HTTPException(status_code=409, detail="仅未入库的草稿、待审核或在途采购单可以作废")
     if order.status == "pending_arrival":
@@ -558,6 +800,15 @@ def cancel_procurement_order(order_id: int, db: Session = Depends(get_db)) -> di
             if stock is None or stock.in_transit_quantity < item.quantity_ordered:
                 raise HTTPException(status_code=409, detail=f"{item.product.sku} 在途数量不足，不能安全作废")
             stock.in_transit_quantity -= item.quantity_ordered
+    previous_status = order.status
     order.status = "cancelled"
+    _audit_transition(
+        db,
+        order,
+        event_key="cancel",
+        event_type="cancelled",
+        from_status=previous_status,
+        to_status=order.status,
+    )
     db.commit()
     return _order_read(_get_order(db, order_id))
