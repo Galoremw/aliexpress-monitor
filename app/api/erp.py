@@ -5,9 +5,10 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from itertools import permutations
+import os
 from typing import Any, Literal
 import unicodedata
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -50,6 +51,52 @@ online_listings_router = APIRouter(
 )
 
 ONLINE_LISTING_STATUSES = ("SELLING", "PENDING", "AUDITING", "REJECTED", "DELISTED")
+_IMAGE_MEDIA_TYPES = {
+    ".gif": "image/gif",
+    ".jpeg": "image/jpeg",
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
+
+
+def product_image_url(gallery_json: Any) -> str | None:
+    """Return the first renderable gallery entry, proxying local/NAS image paths."""
+    if not isinstance(gallery_json, (list, tuple)):
+        return None
+    for image in gallery_json:
+        if not isinstance(image, str):
+            continue
+        candidate = image.strip()
+        if not candidate:
+            continue
+        if candidate.lower().startswith(("http://", "https://")):
+            return candidate
+        extension = os.path.splitext(candidate.replace("\\", "/"))[1].lower()
+        if extension in _IMAGE_MEDIA_TYPES:
+            return f"/api/erp/images/nas-thumbnail?path={quote(candidate, safe='')}"
+    return None
+
+
+@router.get("/images/nas-thumbnail")
+def nas_thumbnail(path: str = Query(..., min_length=1, max_length=4096)):
+    """Serve image files referenced by commodity galleries, including NAS UNC paths."""
+    normalized = path.replace("\\", "/")
+    if "\x00" in path or any(part == ".." for part in normalized.split("/")):
+        raise HTTPException(status_code=400, detail="invalid image path")
+    extension = os.path.splitext(normalized)[1].lower()
+    media_type = _IMAGE_MEDIA_TYPES.get(extension)
+    if media_type is None:
+        raise HTTPException(status_code=400, detail="path must reference an image file")
+    try:
+        exists = os.path.isfile(path)
+    except (OSError, ValueError):
+        exists = False
+    if not exists:
+        raise HTTPException(status_code=404, detail="image not found")
+    from fastapi.responses import FileResponse
+
+    return FileResponse(path, media_type=media_type)
 
 
 # ---------------------------------------------------------------------------
@@ -784,6 +831,7 @@ def _product_read(product: CommodityProduct) -> dict[str, object]:
         "nas_archived": bool(product.nas_directory_unc),
         "model_3mf_filename": product.model_3mf_filename,
         "gallery_json": product.gallery_json,
+        "image_url": product_image_url(product.gallery_json),
         "source_channel": product.source_channel,
     }
 
