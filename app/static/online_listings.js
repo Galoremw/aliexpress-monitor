@@ -5,8 +5,9 @@
   const rows = document.querySelector("#listingRows");
   const search = document.querySelector("#listingSearch");
   const fulfillment = document.querySelector("#fulfillmentFilter");
+  const category = document.querySelector("#categoryFilter");
   const pageSize = 25;
-  const state = { store: "", status: "", keyword: "", fulfillment: "", page: 1, total: 0 };
+  const state = { store: "", status: "", keyword: "", fulfillment: "", category: "", page: 1, total: 0 };
   const statusLabels = {
     SELLING: "销售中",
     PENDING: "待上架",
@@ -16,7 +17,25 @@
   };
 
   const escapeText = (value) => String(value ?? "");
-  const formatPrice = (value) => Number(value || 0).toFixed(2);
+  const formatPrice = (value) => {
+    const raw = typeof value === "string" ? value.match(/-?\d+(?:\.\d+)?/)?.[0] : value;
+    const amount = Number(raw || 0);
+    return Number.isFinite(amount) ? amount.toFixed(2) : "0.00";
+  };
+
+  function updateSummary(summary) {
+    Object.entries(summary || {}).forEach(([key, value]) => {
+      const target = document.querySelector(`[data-listing-summary="${key}"]`);
+      if (target) target.textContent = Number(value || 0).toLocaleString("zh-CN");
+    });
+  }
+
+  function updateCategories(categories) {
+    const selected = category.value;
+    category.replaceChildren(new Option("????", ""));
+    (categories || []).forEach((name) => category.add(new Option(name, name)));
+    category.value = (categories || []).includes(selected) ? selected : "";
+  }
 
   function makeCell(className, text) {
     const cell = document.createElement("div");
@@ -65,8 +84,9 @@
 
     article.append(makeCell("listing-store-cell", escapeText(listing.store_name)));
     article.append(makeCell("listing-category-cell", escapeText(listing.category_name || "—")));
-    const fulfillmentCell = makeCell("listing-fulfillment-cell", escapeText(listing.fulfillment_type));
-    fulfillmentCell.classList.add(listing.fulfillment_type === "海外备货" ? "is-overseas" : "is-domestic");
+    const fulfillmentLabel = listing.fulfillment_type === "FULL_MANAGED" ? "全托管" : listing.fulfillment_type;
+    const fulfillmentCell = makeCell("listing-fulfillment-cell", escapeText(fulfillmentLabel));
+    fulfillmentCell.classList.add(listing.fulfillment_type === "FULL_MANAGED" ? "is-domestic" : "is-overseas");
     article.append(fulfillmentCell);
 
     const variantsCell = document.createElement("div");
@@ -79,11 +99,11 @@
     variants.forEach((variant) => {
       const sku = document.createElement("span");
       sku.className = "listing-variant-line";
-      sku.textContent = escapeText(variant.sku_code || "—");
+      sku.textContent = escapeText(variant.sku || variant.sku_code || "—");
       variantsCell.append(sku);
       const price = document.createElement("span");
       price.className = "listing-variant-line listing-price";
-      price.textContent = formatPrice(variant.supply_price);
+      price.textContent = formatPrice(variant.price ?? variant.supply_price);
       pricesCell.append(price);
       const stock = document.createElement("span");
       stock.className = "listing-variant-line listing-stock";
@@ -100,7 +120,7 @@
     detailButton.textContent = "详情";
     detailButton.title = "查看商品状态和SKU信息";
     detailButton.addEventListener("click", () => {
-      const details = variants.map((variant) => `${variant.sku_code}: ¥${formatPrice(variant.supply_price)} · 库存 ${variant.stock}`).join("\n");
+      const details = variants.map((variant) => `${variant.sku || variant.sku_code}: ¥${formatPrice(variant.price ?? variant.supply_price)} · 库存 ${variant.stock}`).join("\n");
       window.alert(`${listing.title}\n产品ID：${listing.product_id}\n${statusLabels[listing.status] || listing.status}\n\n${details}`);
     });
     actionCell.append(detailButton);
@@ -128,6 +148,7 @@
     if (state.status) params.set("status", state.status);
     if (state.keyword) params.set("keyword", state.keyword);
     if (state.fulfillment) params.set("fulfillment_type", state.fulfillment);
+    if (state.category) params.set("category", state.category);
     try {
       const response = await fetch(`/api/erp/online-listings?${params}`, { credentials: "include" });
       if (!response.ok) throw new Error(`加载失败 (${response.status})`);
@@ -141,6 +162,8 @@
         rows.append(empty);
       }
       updateCounts(result.status_counts);
+      updateSummary(result.summary);
+      updateCategories(result.categories);
       state.total = result.total;
       document.querySelector("#resultTotal").textContent = result.total;
       const pages = Math.max(1, Math.ceil(result.total / pageSize));
@@ -192,6 +215,11 @@
   });
   fulfillment.addEventListener("change", () => {
     state.fulfillment = fulfillment.value;
+    state.page = 1;
+    loadListings();
+  });
+  category.addEventListener("change", () => {
+    state.category = category.value;
     state.page = 1;
     loadListings();
   });

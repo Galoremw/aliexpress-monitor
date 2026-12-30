@@ -1153,6 +1153,7 @@ class InventoryStock(Base):
         Integer, default=0, server_default="0", nullable=False
     )
     safety_stock_max: Mapped[int | None] = mapped_column(Integer)
+    remarks: Mapped[str | None] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )

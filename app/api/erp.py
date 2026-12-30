@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from itertools import permutations
+import re
 from typing import Any, Literal
 import unicodedata
 from urllib.parse import parse_qs
@@ -27,9 +28,11 @@ from app.db.models import (
     PurchasingOrder,
     PurchasingOrderItem,
     Warehouse,
+    WarehouseLocation,
 )
 from app.db.session import get_db
-from app.services.inventory import search_commodity_products
+from app.services.inventory import adjust_stock, search_commodity_products
+from app.services.online_listings_seed import ensure_online_listing_seed
 from app.services.procurement import receive_purchasing_order
 
 
@@ -60,22 +63,24 @@ ONLINE_LISTING_STATUSES = ("SELLING", "PENDING", "AUDITING", "REJECTED", "DELIST
 @online_listings_router.get("")
 def list_online_listings(
     store: str | None = Query(default=None, max_length=128),
+    category: str | None = Query(default=None, max_length=128),
     status_filter: str | None = Query(
         default=None,
         alias="status",
         pattern="^(SELLING|PENDING|AUDITING|REJECTED|DELISTED)$",
     ),
     keyword: str | None = Query(default=None, max_length=256),
-    fulfillment_type: str | None = Query(
-        default=None, pattern="^(国内履约|海外备货)$"
-    ),
+    fulfillment_type: str | None = Query(default=None, max_length=32),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=100),
     db: Session = Depends(get_db),
 ) -> dict:
+    ensure_online_listing_seed(db)
     base_conditions = []
     if store:
         base_conditions.append(OnlineListing.store_name == store)
+    if category:
+        base_conditions.append(OnlineListing.category_name == category)
 
     count_statement = select(OnlineListing.status, func.count()).group_by(OnlineListing.status)
     if base_conditions:
@@ -111,6 +116,31 @@ def list_online_listings(
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
+    selling_variants = list(
+        db.scalars(
+            select(OnlineListing.variants_json).where(OnlineListing.status == "SELLING")
+        )
+    )
+    variant_count = sum(len(variants or []) for variants in selling_variants)
+    stock_total = sum(
+        max(0, int(variant.get("stock") or 0))
+        for variants in selling_variants
+        for variant in (variants or [])
+        if isinstance(variant, dict)
+    )
+    stores = list(
+        db.scalars(
+            select(OnlineListing.store_name).distinct().order_by(OnlineListing.store_name)
+        )
+    )
+    categories = list(
+        db.scalars(
+            select(OnlineListing.category_name)
+            .where(OnlineListing.category_name.is_not(None))
+            .distinct()
+            .order_by(OnlineListing.category_name)
+        )
+    )
     return {
         "items": [
             {
@@ -133,6 +163,18 @@ def list_online_listings(
         "page": page,
         "page_size": page_size,
         "status_counts": status_counts,
+        "summary": {
+            "selling_listings": int(
+                db.scalar(
+                    select(func.count()).select_from(OnlineListing).where(OnlineListing.status == "SELLING")
+                )
+                or 0
+            ),
+            "variant_count": variant_count,
+            "stock_total": stock_total,
+        },
+        "stores": stores,
+        "categories": categories,
     }
 
 
@@ -387,6 +429,19 @@ class LocationInput(BaseModel):
     location: str = Field(max_length=64)
 
 
+class InventoryAdjustmentInput(BaseModel):
+    new_quantity: int = Field(ge=0)
+    remarks: str = Field(min_length=1, max_length=500)
+
+
+class InventoryLocationInput(BaseModel):
+    location: str = Field(default="", max_length=64)
+
+
+class InventoryNoteInput(BaseModel):
+    remarks: str = Field(min_length=1, max_length=500)
+
+
 class StockCreateInput(BaseModel):
     product_id: int = Field(gt=0)
     sku: str = Field(min_length=1, max_length=128)
@@ -514,6 +569,314 @@ async def update_product_listing(
         "status": draft.status,
         "updated_at": draft.updated_at,
     }
+
+
+@router.get("/inventory/workbench")
+def inventory_workbench(
+    warehouse_id: int | None = Query(default=None, ge=1),
+    zone: Literal["all", "picking", "defective"] = "all",
+    category: Literal["all", "uncategorized"] = "all",
+    search_field: Literal["sku", "code", "name", "shelf", "identifier", "remarks"] = "sku",
+    keyword: str | None = Query(default=None, max_length=512),
+    match_mode: Literal["fuzzy", "exact"] = "fuzzy",
+    product_type: Literal["all", "single", "bundle", "processing", "multi_variant"] = "all",
+    product_status: Literal["all", "selling", "hot", "new", "slow", "clearance", "stopped"] = "all",
+    sort: Literal["created", "updated", "sku", "unshipped", "available", "total", "price", "value", "incoming", "shelf"] = "created",
+    sort_order: Literal["asc", "desc"] = "desc",
+    min_available: int | None = Query(default=None, ge=0),
+    max_available: int | None = Query(default=None, ge=0),
+    min_total: int | None = Query(default=None, ge=0),
+    max_total: int | None = Query(default=None, ge=0),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=100, ge=1, le=100),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Query the dense inventory workbench from the canonical warehouse stock tables."""
+    warehouses = list(db.scalars(select(Warehouse).order_by(Warehouse.id)))
+    if warehouse_id is not None:
+        selected_warehouse = next((item for item in warehouses if item.id == warehouse_id), None)
+        if selected_warehouse is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="warehouse not found")
+    else:
+        selected_warehouse = next((item for item in warehouses if item.is_default), None)
+        selected_warehouse = selected_warehouse or (warehouses[0] if warehouses else None)
+
+    warehouse_condition = (
+        InventoryStock.warehouse_id == selected_warehouse.id if selected_warehouse else False
+    )
+    summary_statement = select(
+        func.count(InventoryStock.id),
+        func.coalesce(func.sum(InventoryStock.total_quantity), 0),
+        func.coalesce(func.sum(InventoryStock.available_quantity), 0),
+        func.coalesce(func.sum(InventoryStock.total_quantity * CommodityProduct.cost_price), 0),
+    ).select_from(InventoryStock).join(CommodityProduct, CommodityProduct.id == InventoryStock.product_id)
+    if selected_warehouse:
+        summary_statement = summary_statement.where(warehouse_condition)
+    else:
+        summary_statement = summary_statement.where(False)
+    stock_count, total_quantity, available_quantity, total_value = db.execute(summary_statement).one()
+
+    defective_count_statement = (
+        select(func.count(InventoryStock.id))
+        .select_from(InventoryStock)
+        .join(WarehouseLocation, WarehouseLocation.id == InventoryStock.location_id)
+        .where(warehouse_condition, WarehouseLocation.zone_name.ilike("%次品%"))
+    )
+    defective_count = int(db.scalar(defective_count_statement) or 0) if selected_warehouse else 0
+    picking_count_statement = (
+        select(func.count(InventoryStock.id))
+        .select_from(InventoryStock)
+        .outerjoin(WarehouseLocation, WarehouseLocation.id == InventoryStock.location_id)
+        .where(
+            warehouse_condition,
+            or_(WarehouseLocation.zone_name.ilike("%拣货%"), WarehouseLocation.zone_name.is_(None)),
+        )
+    )
+    picking_count = int(db.scalar(picking_count_statement) or 0) if selected_warehouse else 0
+    stock_count = int(stock_count or 0)
+    type_count_statement = (
+        select(CommodityProduct.product_type, func.count(InventoryStock.id))
+        .select_from(InventoryStock)
+        .join(CommodityProduct, CommodityProduct.id == InventoryStock.product_id)
+        .where(warehouse_condition)
+        .group_by(CommodityProduct.product_type)
+    )
+    type_counts = {str(kind): int(count) for kind, count in db.execute(type_count_statement)} if selected_warehouse else {}
+
+    conditions = [warehouse_condition] if selected_warehouse else [False]
+    if zone == "defective":
+        conditions.append(WarehouseLocation.zone_name.ilike("%次品%"))
+    elif zone == "picking":
+        conditions.append(
+            or_(WarehouseLocation.zone_name.ilike("%拣货%"), WarehouseLocation.zone_name.is_(None))
+        )
+    if product_type == "single":
+        conditions.append(CommodityProduct.product_type == "SINGLE")
+    elif product_type == "bundle":
+        conditions.append(CommodityProduct.product_type == "BUNDLE")
+    elif product_type in {"processing", "multi_variant"}:
+        # These SKU classes are not represented in the current commodity product schema.
+        conditions.append(CommodityProduct.product_type == "__UNSUPPORTED__")
+    if product_status == "selling":
+        conditions.append(InventoryStock.available_quantity > 0)
+    elif product_status != "all":
+        # Sales velocity and listing lifecycle fields are not present in the inventory catalog.
+        conditions.append(CommodityProduct.product_type == "__UNSUPPORTED__")
+    if min_available is not None:
+        conditions.append(InventoryStock.available_quantity >= min_available)
+    if max_available is not None:
+        conditions.append(InventoryStock.available_quantity <= max_available)
+    if min_total is not None:
+        conditions.append(InventoryStock.total_quantity >= min_total)
+    if max_total is not None:
+        conditions.append(InventoryStock.total_quantity <= max_total)
+
+    tokens = [token for token in re.split(r"[,\s，；;]+", (keyword or "").strip()) if token][:30]
+    if tokens:
+        matches = []
+        for token in tokens:
+            value = token if match_mode == "exact" else f"%{token}%"
+            if search_field == "name":
+                matches.extend(
+                    [CommodityProduct.name_zh.ilike(value), CommodityProduct.name_en.ilike(value)]
+                    if match_mode == "fuzzy"
+                    else [CommodityProduct.name_zh == value, CommodityProduct.name_en == value]
+                )
+            elif search_field == "code":
+                matches.append(cast(CommodityProduct.id, String).ilike(value))
+            elif search_field == "shelf":
+                matches.extend(
+                    [WarehouseLocation.shelf_code.ilike(value), WarehouseLocation.zone_name.ilike(value)]
+                    if match_mode == "fuzzy"
+                    else [WarehouseLocation.shelf_code == value, WarehouseLocation.zone_name == value]
+                )
+            elif search_field == "remarks":
+                matches.append(
+                    InventoryStock.remarks.ilike(value)
+                    if match_mode == "fuzzy"
+                    else InventoryStock.remarks == value
+                )
+            else:
+                field = CommodityProduct.sku
+                matches.append(field.ilike(value) if match_mode == "fuzzy" else field == value)
+        conditions.append(or_(*matches))
+
+    count_query = (
+        select(func.count(InventoryStock.id))
+        .select_from(InventoryStock)
+        .join(CommodityProduct, CommodityProduct.id == InventoryStock.product_id)
+        .outerjoin(WarehouseLocation, WarehouseLocation.id == InventoryStock.location_id)
+        .where(*conditions)
+    )
+    filtered_total = int(db.scalar(count_query) or 0)
+    order_columns = {
+        "created": CommodityProduct.created_at,
+        "updated": InventoryStock.updated_at,
+        "sku": CommodityProduct.sku,
+        "unshipped": InventoryStock.reserved_quantity,
+        "available": InventoryStock.available_quantity,
+        "total": InventoryStock.total_quantity,
+        "price": CommodityProduct.cost_price,
+        "value": CommodityProduct.cost_price * InventoryStock.total_quantity,
+        "incoming": InventoryStock.in_transit_quantity,
+        "shelf": WarehouseLocation.shelf_code,
+    }
+    order_column = order_columns[sort]
+    order_expression = order_column.asc() if sort_order == "asc" else order_column.desc()
+    rows = list(
+        db.scalars(
+            select(InventoryStock)
+            .join(CommodityProduct, CommodityProduct.id == InventoryStock.product_id)
+            .outerjoin(WarehouseLocation, WarehouseLocation.id == InventoryStock.location_id)
+            .options(
+                joinedload(InventoryStock.product),
+                joinedload(InventoryStock.warehouse),
+                joinedload(InventoryStock.location),
+            )
+            .where(*conditions)
+            .order_by(order_expression, InventoryStock.id.asc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        ).unique()
+    )
+    items = []
+    for stock in rows:
+        product = stock.product
+        gallery = product.gallery_json if isinstance(product.gallery_json, list) else []
+        image_url = next(
+            (image for image in gallery if isinstance(image, str) and image.startswith(("https://", "http://"))),
+            None,
+        )
+        items.append(
+            {
+                "id": stock.id,
+                "warehouse_id": stock.warehouse_id,
+                "warehouse_name": stock.warehouse.name,
+                "product_id": product.id,
+                "sku": product.sku,
+                "name_zh": product.name_zh,
+                "name_en": product.name_en,
+                "product_type": product.product_type,
+                "image_url": image_url,
+                "location": stock.location.shelf_code if stock.location else None,
+                "zone_name": stock.location.zone_name if stock.location else None,
+                "safety_stock": stock.safety_stock_min,
+                "in_transit": stock.in_transit_quantity,
+                "unshipped": stock.reserved_quantity,
+                "reserved": stock.reserved_quantity,
+                "available": stock.available_quantity,
+                "total": stock.total_quantity,
+                "sales": {"3": 0, "7": 0, "15": 0, "30": 0},
+                "unit_price": str(product.cost_price),
+                "total_price": str(product.cost_price * stock.total_quantity),
+                "created_at": product.created_at.isoformat() if product.created_at else None,
+                "updated_at": stock.updated_at.isoformat() if stock.updated_at else None,
+                "on_sale": stock.available_quantity > 0,
+            }
+        )
+    return {
+        "items": items,
+        "warehouses": [
+            {"id": item.id, "code": item.code, "name": item.name, "is_default": item.is_default}
+            for item in warehouses
+        ],
+        "selected_warehouse_id": selected_warehouse.id if selected_warehouse else None,
+        "summary": {
+            "stock_count": stock_count,
+            "total_quantity": int(total_quantity or 0),
+            "available_quantity": int(available_quantity or 0),
+            "total_value": str(total_value or Decimal("0")),
+        },
+        "zone_counts": {
+            "picking": picking_count,
+            "defective": defective_count,
+            "all": stock_count,
+        },
+        "type_counts": {"single": type_counts.get("SINGLE", 0), "bundle": type_counts.get("BUNDLE", 0)},
+        "category_counts": {"all": stock_count, "uncategorized": stock_count},
+        "total": filtered_total,
+        "page": page,
+        "page_size": page_size,
+        "capabilities": {"product_status": False, "sales_metrics": False, "categories": False},
+    }
+
+
+@router.post("/inventory/stocks/{stock_id}/adjust")
+def adjust_inventory_stock(
+    stock_id: int, payload: InventoryAdjustmentInput, db: Session = Depends(get_db)
+) -> dict[str, object]:
+    stock = db.get(InventoryStock, stock_id)
+    if stock is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stock not found")
+    if payload.new_quantity < stock.reserved_quantity:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="physical quantity cannot be lower than reserved quantity",
+        )
+    delta = payload.new_quantity - stock.total_quantity
+    if delta:
+        try:
+            adjust_stock(
+                db,
+                warehouse_id=stock.warehouse_id,
+                product_id=stock.product_id,
+                quantity_change=delta,
+                remarks=payload.remarks.strip(),
+            )
+        except ValueError as exc:
+            db.rollback()
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    db.commit()
+    db.refresh(stock)
+    result = _stock_read(stock)
+    result["location"] = stock.location.shelf_code if stock.location else None
+    return result
+
+
+@router.post("/inventory/stocks/{stock_id}/location")
+def update_inventory_location(
+    stock_id: int, payload: InventoryLocationInput, db: Session = Depends(get_db)
+) -> dict[str, object]:
+    stock = db.get(InventoryStock, stock_id)
+    if stock is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stock not found")
+    shelf_code = payload.location.strip()
+    if not shelf_code:
+        stock.location_id = None
+    else:
+        location = db.scalar(
+            select(WarehouseLocation).where(
+                WarehouseLocation.warehouse_id == stock.warehouse_id,
+                WarehouseLocation.shelf_code == shelf_code,
+            )
+        )
+        if location is None:
+            location = WarehouseLocation(
+                warehouse_id=stock.warehouse_id,
+                zone_name="拣货区",
+                shelf_code=shelf_code,
+            )
+            db.add(location)
+            db.flush()
+        stock.location_id = location.id
+    db.commit()
+    db.refresh(stock)
+    result = _stock_read(stock)
+    result["location"] = stock.location.shelf_code if stock.location else None
+    return result
+
+
+@router.post("/inventory/stocks/{stock_id}/note")
+def add_inventory_note(
+    stock_id: int, payload: InventoryNoteInput, db: Session = Depends(get_db)
+) -> dict[str, object]:
+    stock = db.get(InventoryStock, stock_id)
+    if stock is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="stock not found")
+    stock.remarks = payload.remarks.strip()
+    db.commit()
+    db.refresh(stock)
+    return {"stock_id": stock.id, "remarks": stock.remarks}
 
 
 @router.get("/stocks")

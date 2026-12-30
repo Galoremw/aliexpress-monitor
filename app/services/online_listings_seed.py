@@ -1,125 +1,164 @@
-"""Idempotent sample inventory for the first visit to the online listings board."""
+"""Synchronize the real AliExpress managed listings export into the ERP catalog."""
 
-from sqlalchemy import func, select
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+import json
+from pathlib import Path
+import re
+from typing import Any
+
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models import OnlineListing, utcnow
+from app.db.models import OnlineListing
 
 
-ONLINE_LISTING_STORES = (
-    "Galore 3D Home Store",
-    "Rookie Exquisite Store Store",
-    "XiHoGalore 3D Home Store",
-    "YFshangmao1 Store",
-    "0413Rookie Exquisite Store",
+EXPORT_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "docs"
+    / "evidence"
+    / "real_online_listings_dianxiaomi.json"
 )
+FULL_MANAGED_FULFILLMENT = "FULL_MANAGED"
 
-ONLINE_LISTING_STATUS_COUNTS = {
-    "SELLING": 162,
-    "PENDING": 0,
-    "AUDITING": 0,
-    "REJECTED": 17,
-    "DELISTED": 214,
-}
 
-_SAMPLE_LISTINGS = (
-    {
-        "product_id": "1005013916936368",
-        "store_name": ONLINE_LISTING_STORES[0],
-        "title": "骑行面罩 防风防尘透气面部防护头套",
-        "category_name": "骑行面罩(Cycling Face Mask)",
-        "fulfillment_type": "国内履约",
-        "status": "SELLING",
-        "image_url": "https://placehold.co/72x72/eaf3ef/315f4b?text=MASK",
-        "variants_json": [
-            {"sku_code": "QXKZ_001_White", "supply_price": 72.0, "stock": 5},
-            {"sku_code": "QXKZ_001_Black", "supply_price": 26.0, "stock": 5},
-        ],
-    },
-    {
-        "product_id": "1005013916936369",
-        "store_name": ONLINE_LISTING_STORES[1],
-        "title": "爆米花笔 创意可书写爆米花造型中性笔",
-        "category_name": "文具用品(Stationery)",
-        "fulfillment_type": "国内履约",
-        "status": "SELLING",
-        "image_url": "https://placehold.co/72x72/fff4df/9a6a18?text=PEN",
-        "variants_json": [
-            {"sku_code": "POP-PEN-YELLOW", "supply_price": 8.6, "stock": 38},
-            {"sku_code": "POP-PEN-PINK", "supply_price": 8.6, "stock": 24},
-        ],
-    },
-    {
-        "product_id": "1005013916936370",
-        "store_name": ONLINE_LISTING_STORES[2],
-        "title": "3D打印可动龙模型 桌面摆件收藏玩具",
-        "category_name": "玩具与模型(Toys & Models)",
-        "fulfillment_type": "海外备货",
-        "status": "SELLING",
-        "image_url": "https://placehold.co/72x72/edf0fa/4b588d?text=3D",
-        "variants_json": [
-            {"sku_code": "DRAGON_PLA_GREEN", "supply_price": 42.5, "stock": 16},
-            {"sku_code": "DRAGON_PLA_BLACK", "supply_price": 42.5, "stock": 9},
-        ],
-    },
-)
+def _read_export() -> list[dict[str, Any]]:
+    if not EXPORT_PATH.is_file():
+        raise FileNotFoundError(f"real online listings export not found: {EXPORT_PATH}")
+    payload = json.loads(EXPORT_PATH.read_text(encoding="utf-8-sig"))
+    if not isinstance(payload, list):
+        raise ValueError("real online listings export must contain a JSON array")
+    if not all(isinstance(item, dict) for item in payload):
+        raise ValueError("real online listings export contains a non-object listing")
+    if not payload:
+        raise ValueError("real online listings export is empty; refusing to clear current listings")
+    return payload
 
-_DEMO_TITLES = (
-    ("3D打印桌面收纳架 多格创意笔筒", "家居收纳(Home Storage)"),
-    ("可动关节3D打印动物模型 儿童创意玩具", "玩具与模型(Toys & Models)"),
-    ("迷你花瓶家居装饰摆件 3D打印设计", "家居装饰(Home Decor)"),
-    ("3D打印耳机支架 桌面整理收纳配件", "电脑配件(Computer Accessories)"),
-    ("创意钥匙扣挂件 轻巧便携礼品", "时尚配件(Fashion Accessories)"),
-    ("自行车防尘面罩 轻薄透气运动护脸", "骑行面罩(Cycling Face Mask)"),
+
+def _parse_datetime(value: Any) -> datetime:
+    if not value:
+        return datetime.utcnow()
+    text = str(value).strip().replace("Z", "+00:00")
+    parsed = datetime.fromisoformat(text)
+    # The source export has local timestamps without offsets; preserve that source value.
+    return parsed.replace(tzinfo=None)
+
+
+def _price_value(value: Any) -> float:
+    if isinstance(value, (int, float, Decimal)):
+        return float(value)
+    match = re.search(r"-?\d+(?:\.\d+)?", str(value or ""))
+    if not match:
+        return 0.0
+    try:
+        return float(Decimal(match.group(0)))
+    except InvalidOperation:
+        return 0.0
+
+
+def _normalize_listing(source: dict[str, Any]) -> dict[str, Any]:
+    product_id = str(source.get("productId") or "").strip()
+    store_name = str(source.get("storeName") or "").strip()
+    title = str(source.get("title") or "").strip()
+    if not product_id or not store_name or not title:
+        raise ValueError("real online listing is missing productId, storeName, or title")
+
+    variants: list[dict[str, Any]] = []
+    for source_variant in source.get("variants") or []:
+        if not isinstance(source_variant, dict):
+            continue
+        sku = str(source_variant.get("sku") or "").strip()
+        if not sku:
+            continue
+        price_text = str(source_variant.get("price") or "").strip()
+        price = _price_value(source_variant.get("price"))
+        try:
+            stock = max(0, int(source_variant.get("stock") or 0))
+        except (TypeError, ValueError):
+            stock = 0
+        # Keep the source field names and aliases consumed by older board clients.
+        variants.append(
+            {
+                "sku": sku,
+                "price": price,
+                "price_text": price_text,
+                "stock": stock,
+                "sku_code": sku,
+                "supply_price": price,
+            }
+        )
+
+    return {
+        "product_id": product_id,
+        "store_name": store_name,
+        "title": title,
+        "category_name": str(source.get("category") or "").strip() or None,
+        "fulfillment_type": FULL_MANAGED_FULFILLMENT,
+        "status": "SELLING",
+        "image_url": str(source.get("imageUrl") or "").strip() or None,
+        "variants_json": variants,
+        "notes": None,
+        "created_at": _parse_datetime(source.get("createdTime")),
+        "updated_at": _parse_datetime(source.get("updatedTime")),
+    }
+
+
+def load_online_listings_export() -> list[dict[str, Any]]:
+    """Read and normalize the authoritative local export."""
+    return [_normalize_listing(item) for item in _read_export()]
+
+
+ONLINE_LISTING_STORES = tuple(
+    dict.fromkeys(item["store_name"] for item in load_online_listings_export())
 )
 
 
 def ensure_online_listing_seed(db: Session) -> int:
-    """Create the screenshot-sized demo board only when the table is empty."""
-    if (db.scalar(select(func.count()).select_from(OnlineListing)) or 0) > 0:
-        return 0
+    """Idempotently replace stale demo rows with the authoritative real listing export."""
+    normalized_rows = load_online_listings_export()
+    expected_ids = {item["product_id"] for item in normalized_rows}
+    existing = list(db.scalars(select(OnlineListing).order_by(OnlineListing.id)))
+    existing_by_product: dict[str, OnlineListing] = {}
+    changed = 0
+    for row in existing:
+        if row.product_id not in expected_ids or row.product_id in existing_by_product:
+            db.delete(row)
+            changed += 1
+        else:
+            existing_by_product[row.product_id] = row
 
-    rows: list[OnlineListing] = [OnlineListing(**sample) for sample in _SAMPLE_LISTINGS]
-    existing_by_status = {"SELLING": 3, "PENDING": 0, "AUDITING": 0, "REJECTED": 0, "DELISTED": 0}
-    now = utcnow()
-    serial = 0
-    for status, target_count in ONLINE_LISTING_STATUS_COUNTS.items():
-        while existing_by_status[status] < target_count:
-            store_index = (serial + existing_by_status[status]) % len(ONLINE_LISTING_STORES)
-            title, category = _DEMO_TITLES[serial % len(_DEMO_TITLES)]
-            suffix = f"{serial + 1:04d}"
-            fulfillment = "海外备货" if serial % 4 == 0 else "国内履约"
-            rows.append(
-                OnlineListing(
-                    product_id=str(1005013916937000 + serial),
-                    store_name=ONLINE_LISTING_STORES[store_index],
-                    title=f"{title} #{suffix}",
-                    category_name=category,
-                    fulfillment_type=fulfillment,
-                    status=status,
-                    image_url=(
-                        "https://placehold.co/72x72/f1f4f2/587267?text=ITEM"
-                    ),
-                    variants_json=[
-                        {
-                            "sku_code": f"DEMO-{suffix}-A",
-                            "supply_price": round(6.8 + (serial % 37) * 1.15, 2),
-                            "stock": 5 + (serial % 43),
-                        },
-                        {
-                            "sku_code": f"DEMO-{suffix}-B",
-                            "supply_price": round(8.2 + (serial % 31) * 0.9, 2),
-                            "stock": 2 + (serial % 29),
-                        },
-                    ],
-                    notes="初始化展示数据",
-                    created_at=now,
-                    updated_at=now,
-                )
-            )
-            existing_by_status[status] += 1
-            serial += 1
+    fields = (
+        "store_name",
+        "title",
+        "category_name",
+        "fulfillment_type",
+        "status",
+        "image_url",
+        "variants_json",
+        "notes",
+        "created_at",
+        "updated_at",
+    )
+    for listing in normalized_rows:
+        row = existing_by_product.get(listing["product_id"])
+        if row is None:
+            db.add(OnlineListing(**listing))
+            changed += 1
+            continue
+        differs = False
+        for field in fields:
+            current = getattr(row, field)
+            desired = listing[field]
+            if field in {"created_at", "updated_at"} and current is not None:
+                current = current.replace(tzinfo=None)
+            if current != desired:
+                setattr(row, field, desired)
+                differs = True
+        if differs:
+            changed += 1
 
-    db.add_all(rows)
-    db.commit()
-    return len(rows)
+    if changed:
+        db.commit()
+    return changed
