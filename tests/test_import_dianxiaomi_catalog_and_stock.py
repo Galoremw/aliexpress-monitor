@@ -3,15 +3,20 @@ from __future__ import annotations
 import csv
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from zipfile import ZIP_DEFLATED, ZipFile
 from xml.etree import ElementTree
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from app.db.models import CommodityProduct, Warehouse
 from scripts.import_dianxiaomi_catalog_and_stock import (
     ImportDataError,
     _load_source_pair,
+    _validate_commit_approval,
     build_import_plan,
+    database_import_preview,
     product_upsert_values,
     stock_upsert_values,
 )
@@ -269,6 +274,153 @@ def test_unbalanced_single_stock_is_excluded(tmp_path: Path) -> None:
     assert plan.counts["unbalanced_single_stock_rows"] == 1
     assert plan.counts["single_stock_rows_accepted"] == 0
     assert any(item["type"] == "invalid_single_stock" for item in plan.exceptions)
+
+
+def test_source_stock_case_mismatch_is_reported_without_normalizing_stored_sku(
+    tmp_path: Path,
+) -> None:
+    paths = _fixture_sources(tmp_path)
+    headers = [
+        "SKU", "仓库", "货架位", "库存量", "采购在途", "库内在途", "调拨在途",
+        "未发", "占用", "可用库存", "安全库存量",
+    ]
+    _write_pair(
+        tmp_path,
+        "single-stock",
+        headers,
+        [{
+            "SKU": "s-1", "仓库": "塘厦默认仓库", "货架位": "无货架位",
+            "库存量": "10", "采购在途": "1", "库内在途": "2", "调拨在途": "0",
+            "未发": "0", "占用": "2", "可用库存": "8", "安全库存量": "4",
+        }],
+        grouped=True,
+    )
+
+    plan = _plan(paths)
+
+    assert plan.products[0].sku == "S-1"
+    assert not any(stock.sku.casefold() == "s-1" for stock in plan.stocks)
+    conflict = next(
+        item for item in plan.exceptions if item["type"] == "sku_normalization_conflict"
+    )
+    assert conflict["sku"] == "s-1"
+    assert conflict["catalog_sku"] == "S-1"
+    assert conflict["reason_codes"] == ["stock_catalog_case_mismatch"]
+    assert plan.counts["case_normalization_stock_rows_excluded"] == 1
+
+
+def test_case_only_catalog_collision_is_reported_and_excluded(tmp_path: Path) -> None:
+    paths = _fixture_sources(tmp_path)
+    headers = [
+        "sku(必填)", "中文名称", "英文名称", "采购参考价（RMB）", "长(cm)",
+        "宽(cm)", "高(cm)", "商品净重（g）", "材质",
+    ]
+    _write_pair(
+        tmp_path,
+        "single-catalog",
+        headers,
+        [
+            {"sku(必填)": "S-1", "中文名称": "单品", "英文名称": "Single", "采购参考价（RMB）": "1", "长(cm)": "1", "宽(cm)": "2", "高(cm)": "3", "商品净重（g）": "4", "材质": "PLA"},
+            {"sku(必填)": "s-1", "中文名称": "单品", "英文名称": "Single", "采购参考价（RMB）": "1", "长(cm)": "1", "宽(cm)": "2", "高(cm)": "3", "商品净重（g）": "4", "材质": "PLA"},
+        ],
+    )
+
+    plan = _plan(paths)
+
+    assert not any(product.sku.casefold() == "s-1" for product in plan.products)
+    assert not any(stock.sku.casefold() == "s-1" for stock in plan.stocks)
+    assert any(
+        item["type"] == "sku_normalization_conflict"
+        and item["sku_codes"] == ["S-1", "s-1"]
+        for item in plan.exceptions
+    )
+    assert plan.counts["case_normalization_conflict_groups"] == 1
+
+
+def test_database_preview_distinguishes_missing_zero_stock_from_existing_zero_stock(
+    db_session, tmp_path: Path
+) -> None:
+    paths = _fixture_sources(tmp_path)
+    stock_headers = [
+        "SKU", "仓库", "货架位", "库存量", "采购在途", "库内在途", "调拨在途",
+        "未发", "占用", "可用库存", "安全库存量",
+    ]
+    _write_pair(
+        tmp_path,
+        "single-stock",
+        stock_headers,
+        [{
+            "SKU": "S-1", "仓库": "塘厦默认仓库", "货架位": "无货架位",
+            "库存量": "0", "采购在途": "0", "库内在途": "0", "调拨在途": "0",
+            "未发": "0", "占用": "0", "可用库存": "0", "安全库存量": "0",
+        }],
+        grouped=True,
+    )
+    db_session.add_all(
+        [
+            Warehouse(id=3, code="WH_TX", name="Target", is_default=True),
+            CommodityProduct(sku="S-1", name_zh="S-1", product_type="SINGLE"),
+        ]
+    )
+    db_session.flush()
+
+    preview = database_import_preview(db_session, _plan(paths))
+    stock_row = next(
+        row for row in preview["rows"]
+        if row.get("record_type") == "stock" and row.get("sku") == "S-1"
+    )
+
+    assert stock_row["status"] == "missing_stock_source_zero"
+    assert stock_row["total"] == 0
+    assert any(
+        action["action"] == "insert_stock" and action["sku"] == "S-1"
+        for action in preview["actions"]
+    )
+    assert len(preview["review_hash"]) == 64
+
+
+def test_database_preview_blocks_case_normalization_conflict(tmp_path: Path, db_session) -> None:
+    paths = _fixture_sources(tmp_path)
+    db_session.add_all(
+        [
+            Warehouse(id=3, code="WH_TX", name="Target", is_default=True),
+            CommodityProduct(sku="s-1", name_zh="s-1", product_type="SINGLE"),
+        ]
+    )
+    db_session.flush()
+
+    preview = database_import_preview(db_session, _plan(paths))
+
+    assert any(
+        conflict["type"] == "sku_normalization_conflict"
+        and conflict["sku"] == "S-1"
+        and conflict["stored_skus"] == ["s-1"]
+        for conflict in preview["conflicts"]
+    )
+    assert not any(
+        action.get("sku") == "S-1" and action["action"] == "insert_catalog"
+        for action in preview["actions"]
+    )
+
+
+def test_commit_approval_requires_fresh_source_backup_and_review_hash() -> None:
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    args = SimpleNamespace(
+        warehouse_code="WH_TX",
+        confirm_authoritative_source=True,
+        confirm_rollback=True,
+        expected_review_hash="a" * 64,
+        backup_reference="backup-2026-12-31",
+        rollback_reference="restore-plan-2026-12-31",
+        source_as_of=now.isoformat(),
+        backup_as_of=now.isoformat(),
+    )
+
+    _validate_commit_approval(args)
+
+    args.source_as_of = (now - timedelta(hours=25)).isoformat()
+    with pytest.raises(ImportDataError, match="no more than 24 hours"):
+        _validate_commit_approval(args)
 
 
 def test_default_summary_promises_no_database_or_filesystem_writes(tmp_path: Path) -> None:

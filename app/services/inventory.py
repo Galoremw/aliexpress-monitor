@@ -186,7 +186,7 @@ def search_commodity_products(
     """Filter products across SKU, bilingual name, type, material, and 3D dimensions."""
     statement: Select[tuple[CommodityProduct]] = select(CommodityProduct)
     if sku:
-        statement = statement.where(CommodityProduct.sku == sku)
+        statement = statement.where(func.lower(CommodityProduct.sku) == sku.strip().lower())
     if keyword:
         pattern = f"%{keyword.strip()}%"
         statement = statement.where(

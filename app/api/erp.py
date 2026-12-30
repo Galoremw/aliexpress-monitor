@@ -1108,7 +1108,11 @@ def inventory_workbench(
                 )
             else:
                 field = CommodityProduct.sku
-                matches.append(field.ilike(value) if match_mode == "fuzzy" else field == value)
+                matches.append(
+                    field.ilike(value)
+                    if match_mode == "fuzzy"
+                    else func.lower(field) == token.lower()
+                )
         conditions.append(or_(*matches))
 
     count_query = (
