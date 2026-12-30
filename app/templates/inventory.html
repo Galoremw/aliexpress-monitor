@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}仓库清单{% endblock %}
-{% block styles %}<link rel="stylesheet" href="/static/erp.css?v=20261230-2">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/erp.css?v=20261230-3">{% endblock %}
 {% block content %}
+<script>document.body.classList.add("page-inventory");</script>
 <main class="inventory-workbench" aria-labelledby="inventory-title" data-api="/api/erp/inventory/workbench">
   <header class="inventory-page-heading">
     <div><p class="eyebrow">WAREHOUSE OPERATIONS</p><h1 id="inventory-title">仓库清单</h1><p>查看仓库实物库存、货架位置与库存价值。</p></div>
@@ -9,7 +10,10 @@
   </header>
   <div class="inventory-app-shell">
     <aside class="inventory-category-sidebar" aria-label="商品分类">
-      <div class="inventory-sidebar-title"><span>仓库清单</span><span class="inventory-sidebar-icon" aria-hidden="true">▤</span></div>
+      <div class="inventory-sidebar-title">
+        <span>仓库清单</span>
+        <button type="button" id="inventory-sidebar-toggle" class="inventory-sidebar-toggle" title="收起分类栏" aria-label="收起/展开分类栏">◀</button>
+      </div>
       <label class="inventory-category-search" for="inventory-category-search">搜索分类名称</label>
       <input id="inventory-category-search" type="search" placeholder="搜索分类名称" autocomplete="off">
       <nav class="inventory-category-tree" aria-label="分类树">
@@ -108,7 +112,7 @@
           </div>
           <div class="inventory-column-menu" id="inventory-column-menu" hidden>
             <strong>显示列</strong>
-            {% for key,label in [('warehouse','仓库位置'),('shelf','货架位'),('safety','安全库存'),('transit','在途库存'),('unshipped','未发数量'),('reserved','占用库存'),('available','可用库存'),('total','总量库存'),('sales','销量'),('unit','单价'),('total-price','总价'),('updated','更新时间'),('created','创建时间'),('actions','操作')] %}
+            {% for key,label in [('warehouse','仓库位置'),('shelf','货架位'),('safety','安全库存'),('transit','在途库存'),('unshipped','未发数量'),('reserved','占用库存'),('available','可用库存'),('total','总量库存'),('sales','销量'),('unit','成本单价'),('total-price','库存总金额'),('updated','更新时间'),('created','创建时间'),('actions','操作')] %}
             <label><input type="checkbox" data-column-toggle="{{ key }}" checked> {{ label }}</label>
             {% endfor %}
           </div>
@@ -116,7 +120,7 @@
         <div class="inventory-table-scroll" tabindex="0" aria-label="可横向滚动的库存表格">
           <table class="inventory-dense-table">
             <thead>
-              <tr><th rowspan="2" class="inventory-select-cell"><input type="checkbox" id="inventory-select-all" aria-label="选择当前页全部商品"></th><th rowspan="2" data-column="product">商品信息</th><th rowspan="2" data-column="warehouse">仓库位置</th><th rowspan="2" data-column="shelf">货架位</th><th colspan="6" class="inventory-group-heading">库存情况</th><th rowspan="2" data-column="sales">销量<br><small>3 / 7 / 15 / 30 日</small></th><th rowspan="2" data-column="unit">单价 (CNY)</th><th rowspan="2" data-column="total-price">总价 (CNY)</th><th colspan="2" class="inventory-group-heading">时间</th><th rowspan="2" data-column="actions">操作</th></tr>
+              <tr><th rowspan="2" class="inventory-select-cell"><input type="checkbox" id="inventory-select-all" aria-label="选择当前页全部商品"></th><th rowspan="2" data-column="product">商品信息</th><th rowspan="2" data-column="warehouse">仓库位置</th><th rowspan="2" data-column="shelf">货架位</th><th colspan="6" class="inventory-group-heading">库存情况</th><th rowspan="2" data-column="sales">销量<br><small>3 / 7 / 15 / 30 日</small></th><th rowspan="2" data-column="unit">成本单价 (CNY)</th><th rowspan="2" data-column="total-price">库存总金额 (CNY)</th><th colspan="2" class="inventory-group-heading">时间</th><th rowspan="2" data-column="actions">操作</th></tr>
               <tr><th data-column="safety">安全库存</th><th data-column="transit">在途库存</th><th data-column="unshipped">未发数量</th><th data-column="reserved">占用库存</th><th data-column="available">可用库存</th><th data-column="total">总量库存</th><th data-column="updated">更新时间</th><th data-column="created">创建时间</th></tr>
             </thead>
             <tbody id="inventory-rows"><tr><td colspan="16" class="inventory-loading">正在读取仓库库存…</td></tr></tbody>
@@ -143,4 +147,4 @@
   <div id="ledger-content" class="ledger-content"><p class="erp-empty">选择商品查看流水</p></div>
 </aside>
 {% endblock %}
-{% block scripts %}<script src="/static/erp.js?v=20261230-2" defer></script>{% endblock %}
+{% block scripts %}<script src="/static/erp.js?v=20261230-3" defer></script>{% endblock %}

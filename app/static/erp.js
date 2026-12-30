@@ -243,9 +243,23 @@
       if (state.sort === button.dataset.sort) state.sort_order = state.sort_order === "desc" ? "asc" : "desc";
       else { state.sort = button.dataset.sort; state.sort_order = "desc"; }
       state.page = 1;
-      document.querySelectorAll("[data-sort]").forEach((item) => { const active = item === button; item.classList.toggle("active", active); item.innerHTML = active ? `${escapeHtml(item.textContent.replace(/[??]/g, "").trim())} <span aria-hidden="true">${state.sort_order === "asc" ? "?" : "?"}</span>` : item.textContent.replace(/[??]/g, "").trim(); });
+      document.querySelectorAll("[data-sort]").forEach((item) => {
+        const active = item === button;
+        item.classList.toggle("active", active);
+        const baseLabel = item.textContent.replace(/[↑↓?]/g, "").trim();
+        item.innerHTML = active ? `${escapeHtml(baseLabel)} <span aria-hidden="true">${state.sort_order === "asc" ? "↑" : "↓"}</span>` : escapeHtml(baseLabel);
+      });
       load();
     }));
+    const sidebarToggle = document.querySelector("#inventory-sidebar-toggle");
+    const appShell = document.querySelector(".inventory-app-shell");
+    if (sidebarToggle && appShell) {
+      sidebarToggle.addEventListener("click", () => {
+        const collapsed = appShell.classList.toggle("sidebar-collapsed");
+        sidebarToggle.textContent = collapsed ? "▶" : "◀";
+        sidebarToggle.title = collapsed ? "展开分类栏" : "收起分类栏";
+      });
+    }
     document.querySelector("#inventory-advanced-toggle").addEventListener("click", (event) => {
       const panel = document.querySelector("#inventory-advanced"); const isOpen = panel.hidden;
       panel.hidden = !isOpen; event.currentTarget.setAttribute("aria-expanded", String(isOpen));
@@ -292,7 +306,7 @@
         const result = await api(`/api/erp/transactions?warehouse_id=${state.warehouse_id}&product_id=${row.dataset.productId}&limit=100`);
         content.innerHTML = result.length ? result.map((transaction) => {
           const delta = Number(transaction.quantity_change); const label = transaction.transaction_type === "COUNT" ? "盘点调整" : transaction.transaction_type;
-          return `<article class="ledger-entry"><div class="ledger-entry-top"><strong>${escapeHtml(label)}</strong><b class="ledger-delta ${delta < 0 ? "negative" : ""}">${delta > 0 ? "+" : ""}${delta}</b></div><p>${escapeHtml(transaction.remarks || "")}</p><small>${transaction.quantity_before} ? ${transaction.quantity_after} ? ? ${formatDate(transaction.created_at)}</small></article>`;
+          return `<article class="ledger-entry"><div class="ledger-entry-top"><strong>${escapeHtml(label)}</strong><b class="ledger-delta ${delta < 0 ? "negative" : ""}">${delta > 0 ? "+" : ""}${delta}</b></div><p>${escapeHtml(transaction.remarks || "")}</p><small>${transaction.quantity_before} → ${transaction.quantity_after} · ${formatDate(transaction.created_at)}</small></article>`;
         }).join("") : '<p class="erp-empty">???????</p>';
       } catch (error) { content.innerHTML = `<p class="form-error">${escapeHtml(showError(error))}</p>`; }
     };
