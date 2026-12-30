@@ -12,8 +12,9 @@ import unicodedata
 from urllib.parse import parse_qs, quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.auth import require_authenticated
@@ -23,6 +24,7 @@ from app.db.models import (
     ErpStockTransaction,
     InventoryStock,
     InventoryTransaction,
+    ListingComplianceTemplate,
     OnlineListing,
     Product,
     ProductListingDraft,
@@ -263,6 +265,69 @@ class PackagingInput(BaseModel):
     sliced_weight_g: float | None = Field(default=None, ge=0)
 
 
+class ResponsiblePersonInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str | None = Field(default=None, max_length=128)
+    organization: str | None = Field(default=None, max_length=255)
+    address: str | None = Field(default=None, max_length=512)
+    postal_code: str | None = Field(default=None, max_length=32)
+    city: str | None = Field(default=None, max_length=128)
+    country: str | None = Field(default=None, max_length=128)
+    email: str | None = Field(default=None, max_length=254)
+    phone: str | None = Field(default=None, max_length=64)
+
+
+class PackageDimensionsInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    length_cm: float | None = Field(default=None, gt=0)
+    width_cm: float | None = Field(default=None, gt=0)
+    height_cm: float | None = Field(default=None, gt=0)
+
+
+class WeightAdjustmentInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["none", "add_grams", "multiply", "minimum_grams"] = "none"
+    value: float = Field(default=0, ge=0)
+
+
+class ListingComplianceInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    hs_code: str | None = Field(default=None, max_length=32)
+    customs_name_en: str | None = Field(default=None, max_length=255)
+    customs_name_zh: str | None = Field(default=None, max_length=255)
+    eu_responsible_person_option_id: str | None = Field(default=None, max_length=64)
+    eu_responsible_person: ResponsiblePersonInput | None = None
+    origin_country: str | None = Field(default=None, max_length=128)
+    material: str | None = Field(default=None, max_length=128)
+    package_dimensions: PackageDimensionsInput | None = None
+    weight_adjustment: WeightAdjustmentInput | None = None
+
+
+class ResponsiblePersonOptionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    option_id: str = Field(min_length=1, max_length=64)
+    label: str = Field(min_length=1, max_length=128)
+    person: ResponsiblePersonInput
+
+
+class ListingComplianceTemplateWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(default="", max_length=128)
+    store_name: str = Field(default="", max_length=255)
+    category_path: str = Field(default="", max_length=512)
+    defaults: ListingComplianceInput = Field(default_factory=ListingComplianceInput)
+    responsible_person_options: list[ResponsiblePersonOptionInput] = Field(
+        default_factory=list, max_length=50
+    )
+    is_active: bool = True
+
+
 class ListingDraftWrite(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -270,6 +335,8 @@ class ListingDraftWrite(BaseModel):
     store_name: str = Field(default="", max_length=255)
     title: str = Field(default="", max_length=512)
     category_path: str = Field(default="", max_length=512)
+    compliance_template_id: int | None = Field(default=None, ge=1)
+    compliance: ListingComplianceInput | None = None
     attributes: dict[str, str] = Field(default_factory=dict)
     variants: list[VariantInput] = Field(default_factory=list, max_length=500)
     images: list[ListingImageInput] = Field(default_factory=list, max_length=100)
@@ -346,6 +413,207 @@ def _title_review(title: str) -> dict:
     }
 
 
+def _deep_merge_json(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
+    merged = dict(base)
+    for key, value in overrides.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _deep_merge_json(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def _matching_compliance_templates(
+    db: Session, store_name: str = "", category_path: str = ""
+) -> list[ListingComplianceTemplate]:
+    store_name = (store_name or "").strip()
+    category_path = (category_path or "").strip()
+    candidates = list(
+        db.scalars(
+            select(ListingComplianceTemplate).where(
+                ListingComplianceTemplate.is_active.is_(True),
+                ListingComplianceTemplate.store_name.in_(["", store_name]),
+                ListingComplianceTemplate.category_path.in_(["", category_path]),
+            )
+        )
+    )
+    candidates = [
+        item
+        for item in candidates
+        if (not item.store_name or item.store_name == store_name)
+        and (not item.category_path or item.category_path == category_path)
+        and (not item.store_name or bool(store_name))
+        and (not item.category_path or bool(category_path))
+    ]
+    return sorted(
+        candidates,
+        key=lambda item: (
+            int(bool(item.store_name == store_name and item.store_name))
+            + int(bool(item.category_path == category_path and item.category_path)),
+            bool(item.store_name),
+            item.updated_at,
+            item.id,
+        ),
+        reverse=True,
+    )
+
+
+def _resolve_compliance_template(
+    db: Session,
+    store_name: str,
+    category_path: str,
+    template_id: int | None = None,
+) -> ListingComplianceTemplate | None:
+    if template_id is not None:
+        template = db.get(ListingComplianceTemplate, template_id)
+        if template is None or not template.is_active:
+            raise HTTPException(status_code=422, detail="Compliance template is unavailable")
+        return template
+    templates = _matching_compliance_templates(db, store_name, category_path)
+    return templates[0] if templates else None
+
+
+def serialize_compliance_template(template: ListingComplianceTemplate) -> dict[str, Any]:
+    return {
+        "id": template.id,
+        "name": template.name,
+        "store_name": template.store_name,
+        "category_path": template.category_path,
+        "defaults": template.defaults_json or {},
+        "responsible_person_options": template.responsible_person_options_json or [],
+        "is_active": template.is_active,
+        "created_at": template.created_at,
+        "updated_at": template.updated_at,
+    }
+
+
+@listing_drafts_router.get("/compliance-templates")
+def list_listing_compliance_templates(
+    store_name: str = Query(default="", max_length=255),
+    category_path: str = Query(default="", max_length=512),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    return [
+        serialize_compliance_template(template)
+        for template in _matching_compliance_templates(db, store_name, category_path)
+    ]
+
+
+@listing_drafts_router.post("/compliance-templates", status_code=status.HTTP_201_CREATED)
+def create_listing_compliance_template(
+    payload: ListingComplianceTemplateWrite, db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    if not payload.store_name and not payload.category_path:
+        raise HTTPException(status_code=422, detail="A shop or category scope is required")
+    template = ListingComplianceTemplate(
+        name=payload.name,
+        store_name=payload.store_name,
+        category_path=payload.category_path,
+        defaults_json=payload.defaults.model_dump(mode="json", exclude_unset=True),
+        responsible_person_options_json=[
+            option.model_dump(mode="json", exclude_none=True)
+            for option in payload.responsible_person_options
+        ],
+        is_active=payload.is_active,
+    )
+    db.add(template)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="A template already exists for this scope") from exc
+    db.refresh(template)
+    return serialize_compliance_template(template)
+
+
+@listing_drafts_router.put("/compliance-templates/{template_id}")
+def update_listing_compliance_template(
+    template_id: int,
+    payload: ListingComplianceTemplateWrite,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    template = db.get(ListingComplianceTemplate, template_id)
+    if template is None:
+        raise HTTPException(status_code=404, detail="Compliance template not found")
+    if not payload.store_name and not payload.category_path:
+        raise HTTPException(status_code=422, detail="A shop or category scope is required")
+    template.name = payload.name
+    template.store_name = payload.store_name
+    template.category_path = payload.category_path
+    template.defaults_json = payload.defaults.model_dump(mode="json", exclude_unset=True)
+    template.responsible_person_options_json = [
+        option.model_dump(mode="json", exclude_none=True)
+        for option in payload.responsible_person_options
+    ]
+    template.is_active = payload.is_active
+    template.updated_at = datetime.now(timezone.utc)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="A template already exists for this scope") from exc
+    db.refresh(template)
+    return serialize_compliance_template(template)
+
+
+def _outbound_compliance_payload(draft: ProductListingDraft) -> dict[str, Any]:
+    compliance = draft.compliance_json if isinstance(draft.compliance_json, dict) else {}
+    packaging = draft.packaging_json if isinstance(draft.packaging_json, dict) else {}
+    dimensions = compliance.get("package_dimensions") or {}
+    rule = compliance.get("weight_adjustment") or {}
+    length_cm = dimensions.get("length_cm") or packaging.get("length_cm")
+    width_cm = dimensions.get("width_cm") or packaging.get("width_cm")
+    height_cm = dimensions.get("height_cm") or packaging.get("height_cm")
+    base_weight_g = (draft.logistics_json or {}).get("predicted_gross_weight_g")
+    if base_weight_g is None and packaging.get("total_weight_kg") is not None:
+        base_weight_g = float(packaging["total_weight_kg"]) * 1000
+    if base_weight_g is None and packaging.get("sliced_weight_g") is not None:
+        base_weight_g = float(packaging["sliced_weight_g"])
+    adjustment_mode = rule.get("mode", "none")
+    default_adjustment = 1 if adjustment_mode == "multiply" else 0
+    adjustment_value = float(rule.get("value", default_adjustment) or 0)
+    adjusted_weight_g = base_weight_g
+    if adjusted_weight_g is not None:
+        if adjustment_mode == "add_grams":
+            adjusted_weight_g = float(adjusted_weight_g) + adjustment_value
+        elif adjustment_mode == "multiply":
+            adjusted_weight_g = float(adjusted_weight_g) * adjustment_value
+        elif adjustment_mode == "minimum_grams":
+            adjusted_weight_g = max(float(adjusted_weight_g), adjustment_value)
+    return {
+        "hs_code": compliance.get("hs_code"),
+        "declared_name_en": compliance.get("customs_name_en"),
+        "declared_name_zh": compliance.get("customs_name_zh"),
+        "origin_country": compliance.get("origin_country"),
+        "material": compliance.get("material"),
+        "package_length_cm": length_cm,
+        "package_width_cm": width_cm,
+        "package_height_cm": height_cm,
+        "shipping_weight_g": round(adjusted_weight_g, 2)
+        if adjusted_weight_g is not None
+        else None,
+        "weight_adjustment": rule or None,
+        "eu_responsible_person": compliance.get("eu_responsible_person"),
+        "eu_responsible_person_option_id": compliance.get(
+            "eu_responsible_person_option_id"
+        ),
+    }
+
+
+def _listing_draft_outbound_payload(draft: ProductListingDraft) -> dict[str, Any]:
+    return {
+        "platform": draft.platform,
+        "store_name": draft.store_name,
+        "title": draft.title,
+        "category_path": draft.category_path,
+        "variants": draft.variants_json,
+        "images": draft.images_json,
+        "packaging": draft.packaging_json,
+        "compliance": draft.compliance_json or {},
+        "customs": _outbound_compliance_payload(draft),
+    }
+
+
 def serialize_draft(draft: ProductListingDraft) -> dict:
     description = "\n".join(
         [*draft.selling_points_json, draft.desktop_description, draft.mobile_description]
@@ -357,6 +625,8 @@ def serialize_draft(draft: ProductListingDraft) -> dict:
         "title": draft.title,
         "title_review": _title_review(draft.title),
         "category_path": draft.category_path,
+        "compliance_template_id": draft.compliance_template_id,
+        "compliance": draft.compliance_json or {},
         "attributes": draft.attributes_json,
         "variants": draft.variants_json,
         "images": draft.images_json,
@@ -365,6 +635,7 @@ def serialize_draft(draft: ProductListingDraft) -> dict:
         "selling_points": draft.selling_points_json,
         "desktop_description": draft.desktop_description,
         "mobile_description": draft.mobile_description,
+        "outbound_payload": _listing_draft_outbound_payload(draft),
         "tbc_warning": "[TBC]" in description.upper(),
         "status": draft.status,
         "platform_push_status": draft.platform_push_status,
@@ -374,12 +645,41 @@ def serialize_draft(draft: ProductListingDraft) -> dict:
     }
 
 
-def _apply_payload(draft: ProductListingDraft, payload: ListingDraftWrite) -> None:
+def _apply_payload(
+    draft: ProductListingDraft, payload: ListingDraftWrite, db: Session
+) -> None:
     values = payload.model_dump(mode="json")
+    if draft.id is not None:
+        if "store_name" not in payload.model_fields_set:
+            values["store_name"] = draft.store_name
+        if "category_path" not in payload.model_fields_set:
+            values["category_path"] = draft.category_path
     draft.platform = values["platform"]
     draft.store_name = values["store_name"]
     draft.title = values["title"]
     draft.category_path = values["category_path"]
+    template_id_was_supplied = "compliance_template_id" in payload.model_fields_set
+    template = _resolve_compliance_template(
+        db,
+        draft.store_name,
+        draft.category_path,
+        values["compliance_template_id"] if template_id_was_supplied else None,
+    )
+    draft.compliance_template_id = template.id if template else None
+    existing_compliance = (
+        draft.compliance_json if isinstance(draft.compliance_json, dict) else {}
+    )
+    if "compliance" in payload.model_fields_set and payload.compliance is None:
+        draft.compliance_json = {}
+    else:
+        template_defaults = template.defaults_json if template else {}
+        compliance = _deep_merge_json(template_defaults, existing_compliance)
+        if payload.compliance is not None:
+            supplied_compliance = payload.compliance.model_dump(
+                mode="json", exclude_unset=True
+            )
+            compliance = _deep_merge_json(compliance, supplied_compliance)
+        draft.compliance_json = compliance
     draft.attributes_json = {key.strip(): value.strip() for key, value in values["attributes"].items() if key.strip()}
     draft.variants_json = [
         {
@@ -415,7 +715,7 @@ def create_listing_draft(
     payload: ListingDraftWrite, db: Session = Depends(get_db)
 ) -> dict:
     draft = ProductListingDraft()
-    _apply_payload(draft, payload)
+    _apply_payload(draft, payload, db)
     db.add(draft)
     db.commit()
     db.refresh(draft)
@@ -437,7 +737,7 @@ def update_listing_draft(
     draft = db.get(ProductListingDraft, draft_id)
     if draft is None:
         raise HTTPException(status_code=404, detail="Listing draft not found")
-    _apply_payload(draft, payload)
+    _apply_payload(draft, payload, db)
     db.commit()
     db.refresh(draft)
     return serialize_draft(draft)
@@ -445,16 +745,28 @@ def update_listing_draft(
 
 @listing_drafts_router.post("/{draft_id}/push/platform-draft", status_code=status.HTTP_501_NOT_IMPLEMENTED)
 def push_to_platform_draft_box(draft_id: int, db: Session = Depends(get_db)) -> dict:
-    if db.get(ProductListingDraft, draft_id) is None:
+    draft = db.get(ProductListingDraft, draft_id)
+    if draft is None:
         raise HTTPException(status_code=404, detail="Listing draft not found")
-    return {"status": "not_connected", "target": "platform_draft_box", "message": "Platform draft API integration is reserved."}
+    return {
+        "status": "not_connected",
+        "target": "platform_draft_box",
+        "message": "Platform draft API integration is reserved.",
+        "payload": _listing_draft_outbound_payload(draft),
+    }
 
 
 @listing_drafts_router.post("/{draft_id}/push/dianxiaomi-collection", status_code=status.HTTP_501_NOT_IMPLEMENTED)
 def push_to_dianxiaomi_collection(draft_id: int, db: Session = Depends(get_db)) -> dict:
-    if db.get(ProductListingDraft, draft_id) is None:
+    draft = db.get(ProductListingDraft, draft_id)
+    if draft is None:
         raise HTTPException(status_code=404, detail="Listing draft not found")
-    return {"status": "not_connected", "target": "dianxiaomi_collection", "message": "Dianxiaomi collection integration is reserved."}
+    return {
+        "status": "not_connected",
+        "target": "dianxiaomi_collection",
+        "message": "Dianxiaomi collection integration is reserved.",
+        "payload": _listing_draft_outbound_payload(draft),
+    }
 
 
 # Mount listing drafts and online listings on router
@@ -571,9 +883,45 @@ async def update_product_listing(
     draft = db.scalar(
         select(ProductListingDraft).where(ProductListingDraft.product_id == product_id)
     )
+    is_new_draft = draft is None
     if draft is None:
         draft = ProductListingDraft(product_id=product_id, status="DRAFT")
         db.add(draft)
+
+    requested_store = payload.get("store_name")
+    if isinstance(requested_store, str):
+        draft.store_name = requested_store.strip()
+    elif is_new_draft:
+        draft.store_name = product.store.name if product.store else ""
+    requested_category = payload.get("category_path")
+    if isinstance(requested_category, str):
+        draft.category_path = requested_category.strip()
+
+    template_id_supplied = "compliance_template_id" in payload
+    template_id = payload.get("compliance_template_id") if template_id_supplied else None
+    if template_id_supplied and template_id is not None:
+        try:
+            template_id = int(template_id)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail="invalid compliance_template_id") from exc
+    template = (
+        _resolve_compliance_template(
+            db, draft.store_name, draft.category_path, template_id=template_id
+        )
+        if not template_id_supplied or template_id is not None
+        else None
+    )
+    draft.compliance_template_id = template.id if template else None
+    compliance_updates: dict[str, Any] = {}
+    if "compliance" in payload:
+        if payload["compliance"] is None:
+            draft.compliance_json = {}
+        else:
+            try:
+                compliance_input = ListingComplianceInput.model_validate(payload["compliance"])
+            except ValidationError as exc:
+                raise HTTPException(status_code=422, detail=exc.errors()) from exc
+            compliance_updates = compliance_input.model_dump(mode="json", exclude_unset=True)
 
     text_fields = {"optimized_title", "selling_points", "description", "faq"}
     numeric_fields = {
@@ -592,8 +940,17 @@ async def update_product_listing(
             if material not in (None, "PLA", "PETG"):
                 raise HTTPException(status_code=422, detail="material must be PLA or PETG")
             draft.material = material
+            if material is not None:
+                compliance_updates["material"] = material
         else:
             draft.carton_name = str(value).strip()[:64] if value not in (None, "") else None
+    if "compliance" not in payload or payload.get("compliance") is not None:
+        defaults = template.defaults_json if template else {}
+        compliance = _deep_merge_json(
+            defaults,
+            draft.compliance_json if isinstance(draft.compliance_json, dict) else {},
+        )
+        draft.compliance_json = _deep_merge_json(compliance, compliance_updates)
     draft.status = "DRAFT"
     draft.updated_at = datetime.now(timezone.utc)
     db.commit()
@@ -613,6 +970,12 @@ async def update_product_listing(
         "purchase_cost": float(draft.purchase_cost) if draft.purchase_cost is not None else None,
         "carton_name": draft.carton_name,
         "shipment_weight_g": float(draft.shipment_weight_g) if draft.shipment_weight_g is not None else None,
+        "compliance_template_id": draft.compliance_template_id,
+        "compliance": draft.compliance_json or {},
+        "outbound_payload": {
+            "compliance": draft.compliance_json or {},
+            "customs": _outbound_compliance_payload(draft),
+        },
         "status": draft.status,
         "updated_at": draft.updated_at,
     }

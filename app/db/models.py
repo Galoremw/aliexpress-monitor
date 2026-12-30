@@ -179,6 +179,43 @@ class Product(Base):
     )
 
 
+class ListingComplianceTemplate(Base):
+    """Shop or category defaults for customs declarations and shipping metadata."""
+
+    __tablename__ = "listing_compliance_templates"
+    __table_args__ = (
+        UniqueConstraint(
+            "store_name", "category_path", name="uq_listing_compliance_template_scope"
+        ),
+        CheckConstraint(
+            "length(trim(store_name)) > 0 OR length(trim(category_path)) > 0",
+            name="ck_listing_compliance_template_scope_nonempty",
+        ),
+        Index(
+            "ix_listing_compliance_template_scope_active",
+            "store_name",
+            "category_path",
+            "is_active",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), default="", server_default="", nullable=False)
+    store_name: Mapped[str] = mapped_column(String(255), default="", server_default="", nullable=False)
+    category_path: Mapped[str] = mapped_column(String(512), default="", server_default="", nullable=False)
+    defaults_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    responsible_person_options_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
 class ProductListingDraft(Base):
     """Channel-ready product listing draft used by the ERP workbench."""
 
@@ -208,6 +245,10 @@ class ProductListingDraft(Base):
     category_path: Mapped[str] = mapped_column(
         String(512), default="", server_default="", nullable=False
     )
+    compliance_template_id: Mapped[int | None] = mapped_column(
+        ForeignKey("listing_compliance_templates.id", ondelete="SET NULL")
+    )
+    compliance_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     attributes_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     variants_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
     images_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
