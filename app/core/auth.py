@@ -96,6 +96,12 @@ def session_user(request: Request, db: Session) -> User | None:
     )
     if session is None or not session.user.is_active:
         return None
+    # 滑动自动续期：当剩余有效期不足一半时，自动后延一个完整 TTL，保持登录永不中断
+    now = datetime.now(timezone.utc)
+    ttl = timedelta(hours=get_settings().auth_session_ttl_hours)
+    if session.expires_at - now < ttl / 2:
+        session.expires_at = now + ttl
+        db.commit()
     return session.user
 
 

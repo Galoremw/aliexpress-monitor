@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     )
     auth_required: bool = True
     auth_session_secret: str = "change-this-session-secret"
-    auth_session_ttl_hours: int = Field(default=168, ge=1, le=8760)
+    auth_session_ttl_hours: int = Field(default=720, ge=1, le=8760)
     auth_cookie_name: str = "aliexpress_monitor_session"
     auth_cookie_secure: bool = False
     auth_cookie_samesite: str = Field(default="lax", pattern="^(lax|strict|none)$")
