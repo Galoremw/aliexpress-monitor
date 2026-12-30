@@ -106,29 +106,29 @@
     const state = { warehouse_id: document.querySelector("#inventory-warehouse")?.value || "", zone: "picking", category: "all", search_field: "sku", keyword: "", match_mode: "fuzzy", product_type: "all", product_status: "all", sort: "created", sort_order: "desc", min_available: "", max_available: "", min_total: "", max_total: "", page: 1, page_size: 100, total: 0, items: [] };
     const rowsElement = document.querySelector("#inventory-rows");
     const feedback = document.querySelector("#inventory-feedback");
-    const formatDate = (value) => value ? new Date(value).toLocaleString("sv-SE", { hour12: false }).replace("T", " ").slice(0, 16) : "?";
+    const formatDate = (value) => value ? new Date(value).toLocaleString("sv-SE", { hour12: false }).replace("T", " ").slice(0, 16) : "-";
     const formatMoney = (value) => Number(value || 0).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const typeLabel = (value) => value === "BUNDLE" ? "??SKU" : "??SKU";
-    const valueText = (value) => escapeHtml(value === null || value === undefined || value === "" ? "?" : value);
+    const typeLabel = (value) => value === "BUNDLE" ? "组合SKU" : "单品SKU";
+    const valueText = (value) => escapeHtml(value === null || value === undefined || value === "" ? "-" : value);
     const imageMarkup = (item) => item.image_url
       ? `<img class="inventory-product-image" src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.name_zh || item.sku)}" loading="lazy">`
-      : '<span class="inventory-image-empty" aria-label="????">??</span>';
+      : '<span class="inventory-image-empty" aria-label="暂无图片">无图</span>';
 
     const renderRows = () => {
       if (!state.items.length) {
-        rowsElement.innerHTML = '<tr><td colspan="16" class="inventory-loading">???????????</td></tr>';
+        rowsElement.innerHTML = '<tr><td colspan="16" class="inventory-loading">暂无匹配的库存记录</td></tr>';
         document.querySelector("#inventory-select-all").checked = false;
         return;
       }
       rowsElement.innerHTML = state.items.map((item) => `<tr data-stock-row data-stock-id="${item.id}" data-product-id="${item.product_id}" data-sku="${escapeHtml(item.sku)}">
-        <td class="inventory-select-cell" data-column="select"><input type="checkbox" class="inventory-row-select" value="${item.id}" aria-label="?? ${escapeHtml(item.sku)}"></td>
-        <td data-column="product"><div class="inventory-product-info">${imageMarkup(item)}<div class="inventory-product-copy"><strong>${escapeHtml(item.sku)}</strong><span class="inventory-product-name">${valueText(item.name_zh)}</span><small>${valueText(item.name_en)}</small><span class="inventory-product-tags"><span class="inventory-tag">${typeLabel(item.product_type)}</span><span class="inventory-tag ${item.on_sale ? "selling" : ""}">${item.on_sale ? "?" : "??"}</span><span class="inventory-tag">???</span></span></div></div></td>
+        <td class="inventory-select-cell" data-column="select"><input type="checkbox" class="inventory-row-select" value="${item.id}" aria-label="选择 ${escapeHtml(item.sku)}"></td>
+        <td data-column="product"><div class="inventory-product-info">${imageMarkup(item)}<div class="inventory-product-copy"><strong>${escapeHtml(item.sku)}</strong><span class="inventory-product-name">${valueText(item.name_zh)}</span><small>${valueText(item.name_en)}</small><span class="inventory-product-tags"><span class="inventory-tag">${typeLabel(item.product_type)}</span><span class="inventory-tag ${item.on_sale ? "selling" : ""}">${item.on_sale ? "在售" : "停售"}</span><span class="inventory-tag">未分类</span></span></div></div></td>
         <td data-column="warehouse">${escapeHtml(item.warehouse_name)}</td>
-        <td data-column="shelf"><button type="button" class="inventory-shelf-button" data-inventory-location="${item.id}" data-location="${escapeHtml(item.location || "")}">${item.location ? escapeHtml(item.location) : "????"}</button></td>
+        <td data-column="shelf"><button type="button" class="inventory-shelf-button" data-inventory-location="${item.id}" data-location="${escapeHtml(item.location || "")}">${item.location ? escapeHtml(item.location) : "无货架位"}</button></td>
         <td data-column="safety" class="inventory-number">${item.safety_stock}</td><td data-column="transit" class="inventory-number">${item.in_transit}</td><td data-column="unshipped" class="inventory-number">${item.unshipped}</td><td data-column="reserved" class="inventory-number">${item.reserved}</td><td data-column="available" class="inventory-number available">${item.available}</td><td data-column="total" class="inventory-number">${item.total}</td>
         <td data-column="sales" class="inventory-number">${item.sales["3"]}/${item.sales["7"]}/${item.sales["15"]}/${item.sales["30"]}</td><td data-column="unit" class="inventory-number">${formatMoney(item.unit_price)}</td><td data-column="total-price" class="inventory-number total-price">${formatMoney(item.total_price)}</td>
         <td data-column="updated" class="inventory-date">${formatDate(item.updated_at)}</td><td data-column="created" class="inventory-date">${formatDate(item.created_at)}</td>
-        <td data-column="actions"><div class="inventory-row-actions"><button type="button" class="inventory-row-action primary" data-inventory-count="${item.id}">??</button><button type="button" class="inventory-row-action" data-inventory-note="${item.id}">??</button><button type="button" class="inventory-row-action" data-inventory-ledger="${item.id}">??</button></div></td>
+        <td data-column="actions"><div class="inventory-row-actions"><button type="button" class="inventory-row-action primary" data-inventory-count="${item.id}">盘点</button><button type="button" class="inventory-row-action" data-inventory-note="${item.id}">备注</button><button type="button" class="inventory-row-action" data-inventory-ledger="${item.id}">流水</button></div></td>
       </tr>`).join("");
       document.querySelector("#inventory-select-all").checked = false;
       applyColumnVisibility();
@@ -150,7 +150,7 @@
     };
 
     const load = async () => {
-      rowsElement.innerHTML = '<tr><td colspan="16" class="inventory-loading">?????????</td></tr>';
+      rowsElement.innerHTML = '<tr><td colspan="16" class="inventory-loading">正在读取仓库库存…</td></tr>';
       try {
         const result = await api(`${inventoryRoot.dataset.api}?${queryString()}`);
         state.items = result.items;
@@ -164,8 +164,8 @@
         });
         const first = state.total ? (state.page - 1) * state.page_size + 1 : 0;
         const last = Math.min(state.page * state.page_size, state.total);
-        document.querySelector("#inventory-pagination-overview").textContent = `? ${first}-${last} ??? ${state.total.toLocaleString("zh-CN")} ???`;
-        document.querySelector("#inventory-page-label").textContent = `? ${state.page} ?`;
+        document.querySelector("#inventory-pagination-overview").textContent = `第 ${first}-${last} 条，共 ${state.total.toLocaleString("zh-CN")} 条记录`;
+        document.querySelector("#inventory-page-label").textContent = `第 ${state.page} 页`;
         document.querySelector("#inventory-prev-page").disabled = state.page <= 1;
         document.querySelector("#inventory-next-page").disabled = last >= state.total;
         renderRows();
@@ -177,7 +177,7 @@
     };
 
     const selectedRows = () => [...rowsElement.querySelectorAll(".inventory-row-select:checked")].map((input) => input.closest("tr"));
-    const updateSelectedCount = () => { document.querySelector("#inventory-selected-count").textContent = `?? ${selectedRows().length} ?`; };
+    const updateSelectedCount = () => { document.querySelector("#inventory-selected-count").textContent = `已选 ${selectedRows().length} 项`; };
     const openCount = (row) => {
       document.querySelector("#count-stock-id").value = row.dataset.stockId;
       document.querySelector("#count-sku").textContent = row.dataset.sku;
@@ -195,11 +195,11 @@
       const quantity = Number(document.querySelector("#count-quantity").value);
       const detail = document.querySelector("#count-detail").value.trim();
       const error = document.querySelector("#count-error");
-      if (!Number.isInteger(quantity) || quantity < 0) { error.textContent = "???????????? 0 ????"; return; }
+      if (!Number.isInteger(quantity) || quantity < 0) { error.textContent = "实物盘点数必须为大于等于 0 的整数"; return; }
       try {
-        await api(`/api/erp/inventory/stocks/${stockId}/adjust`, { method: "POST", body: JSON.stringify({ new_quantity: quantity, remarks: detail || "??????" }) });
+        await api(`/api/erp/inventory/stocks/${stockId}/adjust`, { method: "POST", body: JSON.stringify({ new_quantity: quantity, remarks: detail || "工作台快速盘点" }) });
         closeCount();
-        feedback.textContent = `${document.querySelector("#count-sku").textContent} ?????`;
+        feedback.textContent = `${document.querySelector("#count-sku").textContent} 盘点调整成功`;
         await load();
       } catch (failure) { error.textContent = showError(failure); }
     });
@@ -267,14 +267,14 @@
       const row = target.closest("tr");
       if (target.matches("[data-inventory-count]")) openCount(row);
       if (target.matches("[data-inventory-location]")) {
-        const current = target.dataset.location || ""; const location = window.prompt("?????????????", current);
+        const current = target.dataset.location || ""; const location = window.prompt("请输入新的货架位编号：", current);
         if (location === null) return;
-        try { await api(`/api/erp/inventory/stocks/${target.dataset.inventoryLocation}/location`, { method: "POST", body: JSON.stringify({ location }) }); feedback.textContent = `${row.dataset.sku} ??????`; await load(); }
+        try { await api(`/api/erp/inventory/stocks/${target.dataset.inventoryLocation}/location`, { method: "POST", body: JSON.stringify({ location }) }); feedback.textContent = `${row.dataset.sku} 货架位已更新`; await load(); }
         catch (error) { feedback.textContent = showError(error); }
       }
       if (target.matches("[data-inventory-note]")) {
-        const remarks = window.prompt("???????"); if (remarks === null || !remarks.trim()) return;
-        try { await api(`/api/erp/inventory/stocks/${target.dataset.inventoryNote}/note`, { method: "POST", body: JSON.stringify({ remarks: remarks.trim() }) }); feedback.textContent = `${row.dataset.sku} ?????`; }
+        const remarks = window.prompt("请输入库存备注："); if (remarks === null || !remarks.trim()) return;
+        try { await api(`/api/erp/inventory/stocks/${target.dataset.inventoryNote}/note`, { method: "POST", body: JSON.stringify({ remarks: remarks.trim() }) }); feedback.textContent = `${row.dataset.sku} 备注已保存`; }
         catch (error) { feedback.textContent = showError(error); }
       }
       if (target.matches("[data-inventory-ledger]")) await openLedger(row);
@@ -287,18 +287,18 @@
     const openLedger = async (row) => {
       drawer.classList.add("open"); drawer.setAttribute("aria-hidden", "false"); backdrop.hidden = false;
       document.querySelector("#ledger-sku").textContent = row.dataset.sku;
-      const content = document.querySelector("#ledger-content"); content.innerHTML = '<p class="erp-empty">???????</p>';
+      const content = document.querySelector("#ledger-content"); content.innerHTML = '<p class="erp-empty">暂无库存流水记录</p>';
       try {
         const result = await api(`/api/erp/transactions?warehouse_id=${state.warehouse_id}&product_id=${row.dataset.productId}&limit=100`);
         content.innerHTML = result.length ? result.map((transaction) => {
-          const delta = Number(transaction.quantity_change); const label = transaction.transaction_type === "????" ? "????" : transaction.transaction_type;
+          const delta = Number(transaction.quantity_change); const label = transaction.transaction_type === "COUNT" ? "盘点调整" : transaction.transaction_type;
           return `<article class="ledger-entry"><div class="ledger-entry-top"><strong>${escapeHtml(label)}</strong><b class="ledger-delta ${delta < 0 ? "negative" : ""}">${delta > 0 ? "+" : ""}${delta}</b></div><p>${escapeHtml(transaction.remarks || "")}</p><small>${transaction.quantity_before} ? ${transaction.quantity_after} ? ? ${formatDate(transaction.created_at)}</small></article>`;
         }).join("") : '<p class="erp-empty">???????</p>';
       } catch (error) { content.innerHTML = `<p class="form-error">${escapeHtml(showError(error))}</p>`; }
     };
 
     const csvForRows = (items) => {
-      const header = ["SKU", "????", "??", "???", "????", "??", "??", "??", "??", "??", "??CNY", "??CNY"];
+      const header = ["商品SKU", "商品名称", "仓库", "货架位", "安全库存", "在途库存", "未发数量", "占用库存", "可用库存", "总库存", "单价(CNY)", "总价(CNY)"];
       const lines = [header, ...items.map((item) => [item.sku, item.name_zh, item.warehouse_name, item.location || "", item.safety_stock, item.in_transit, item.unshipped, item.reserved, item.available, item.total, item.unit_price, item.total_price])];
       const csv = "\ufeff" + lines.map((line) => line.map((value) => `"${String(value ?? "").replaceAll('"', '""')}"`).join(",")).join("\r\n");
       const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); const link = document.createElement("a"); link.href = url; link.download = "warehouse-inventory.csv"; link.click(); URL.revokeObjectURL(url);
@@ -309,27 +309,27 @@
         for (let page = 1; page <= pages; page += 1) {
           const result = await api(`${inventoryRoot.dataset.api}?${queryString(page, 100)}`); items.push(...result.items);
         }
-        csvForRows(items); feedback.textContent = `??? ${items.length} ?????`;
+        csvForRows(items); feedback.textContent = `已导出 ${items.length} 条库存记录`;
       } catch (error) { feedback.textContent = showError(error); }
     };
     document.querySelectorAll("[data-export]").forEach((button) => button.addEventListener("click", () => button.dataset.export === "all" ? exportFiltered() : csvForRows(state.items)));
     document.querySelector("#inventory-bulk-action").addEventListener("change", async (event) => {
       const action = event.target.value; event.target.value = ""; if (!action) return;
-      const rows = selectedRows(); if (!rows.length) { feedback.textContent = "?????????"; return; }
+      const rows = selectedRows(); if (!rows.length) { feedback.textContent = "请先勾选需要操作的商品"; return; }
       if (action === "export") { csvForRows(rows.map((row) => { const item = state.items.find((entry) => String(entry.id) === row.dataset.stockId); return item; }).filter(Boolean)); return; }
       if (action === "location") {
-        const location = window.prompt("?????????????????"); if (location === null) return;
-        try { for (const row of rows) await api(`/api/erp/inventory/stocks/${row.dataset.stockId}/location`, { method: "POST", body: JSON.stringify({ location }) }); feedback.textContent = `??? ${rows.length} ????`; await load(); }
+        const location = window.prompt("请输入批量分配的货架位："); if (location === null) return;
+        try { for (const row of rows) await api(`/api/erp/inventory/stocks/${row.dataset.stockId}/location`, { method: "POST", body: JSON.stringify({ location }) }); feedback.textContent = `已更新 ${rows.length} 个商品的货架位`; await load(); }
         catch (error) { feedback.textContent = showError(error); }
         return;
       }
       if (action === "count") {
         for (const row of rows) {
           const item = state.items.find((entry) => String(entry.id) === row.dataset.stockId);
-          const value = window.prompt(`?? ${row.dataset.sku} ????????????????`, String(item.total));
+          const value = window.prompt(`商品 ${row.dataset.sku} 当前总量为 ${item.total}，请输入盘点实物数量：`, String(item.total));
           if (value === null) break;
           const quantity = Number(value); if (!Number.isInteger(quantity) || quantity < 0) { feedback.textContent = `${row.dataset.sku} ????????????????`; break; }
-          try { await api(`/api/erp/inventory/stocks/${row.dataset.stockId}/adjust`, { method: "POST", body: JSON.stringify({ new_quantity: quantity, remarks: "??????" }) }); }
+          try { await api(`/api/erp/inventory/stocks/${row.dataset.stockId}/adjust`, { method: "POST", body: JSON.stringify({ new_quantity: quantity, remarks: "批量盘点调整" }) }); }
           catch (error) { feedback.textContent = `${row.dataset.sku}: ${showError(error)}`; break; }
         }
         await load();
