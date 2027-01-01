@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}商品编辑工作台{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/erp.css?v=20261230-1">{% endblock %}
+{% block content %}
+<section class="page-heading erp-heading">
+  <div><p class="eyebrow">LISTING WORKBENCH</p><h1>商品编辑工作台</h1><p>优化标题、卖点与 3D 规格，保存为待人工审核的本地草稿。</p></div>
+  <a class="button" href="/inventory">打开库存工作台</a>
+</section>
+<section class="erp-panel">
+  <div class="section-heading"><div><h2>商品列表</h2><span>{{ rows|length }} 个在管商品</span></div></div>
+  <div class="table-wrap">
+    <table class="erp-product-table">
+      <thead><tr><th>商品</th><th>来源</th><th>编辑状态</th><th class="actions-cell">操作</th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td><div class="erp-product-cell">
+            {% if row.image %}<img class="erp-thumb" src="{{ row.image }}" alt="商品主图" loading="lazy">{% else %}<span class="erp-thumb erp-thumb-empty">无图</span>{% endif %}
+            <div><strong>{{ row.title }}</strong><small>ID {{ row.product.aliexpress_product_id }}</small></div>
+          </div></td>
+          <td><a href="{{ row.product.url }}" target="_blank" rel="noreferrer">打开来源 ↗</a></td>
+          <td>{% if row.draft %}<span class="erp-badge draft">本地草稿</span>{% else %}<span class="erp-badge">未编辑</span>{% endif %}</td>
+          <td class="actions-cell"><a class="button primary compact" href="/commodity-products/{{ row.product.id }}/edit">编辑 / AI优化</a></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="erp-empty">还没有可编辑商品，请先在监控台添加商品。</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

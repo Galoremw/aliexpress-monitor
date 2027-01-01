@@ -177,6 +177,17 @@ def test_listing_push_contract_is_save_only_and_queues_when_unconfigured(client,
     assert saved["dianxiaomi_push_status"] == "pending"
 
 
+def test_product_edit_page_renders_and_drafts_are_database_rows(client, db_session) -> None:
+    page = client.get("/product-edit")
+    assert page.status_code == 200
+    assert "商品刊登工作台" in page.text
+    assert "SKU" in page.text
+
+    saved = client.post("/api/erp/listing-drafts", json={"title": "模板检查"})
+    assert saved.status_code == 201
+    assert db_session.get(ProductListingDraft, saved.json()["id"]) is not None
+
+
 def test_dianxiaomi_bridge_requires_explicit_save_only_ack_and_exports_allowlisted_fields(client, monkeypatch) -> None:
     from app.api import erp
     from app.core.config import Settings
@@ -245,7 +256,6 @@ def test_dianxiaomi_bridge_requires_explicit_save_only_ack_and_exports_allowlist
     assert "barcode" not in captured["payload"]["variants"][0]
     assert captured["payload"]["images"][0]["url"] == "https://cdn.example.test/main.png"
 
-
 def test_sku_generation_preserves_manual_values_and_provenance(client) -> None:
     draft = client.post(
         "/api/erp/listing-drafts",
@@ -295,7 +305,6 @@ def test_sku_generation_preserves_manual_values_and_provenance(client) -> None:
     assert edited.json()["variants"][0]["sku_code_generated"] is False
     assert "barcode" not in edited.json()["variants"][0]
 
-
 def test_sku_generation_rejects_duplicate_generated_values_without_saving(client) -> None:
     draft = client.post(
         "/api/erp/listing-drafts",
@@ -311,7 +320,6 @@ def test_sku_generation_rejects_duplicate_generated_values_without_saving(client
     stored = client.get(f"/api/erp/listing-drafts/{draft['id']}").json()
     assert [variant["sku_code"] for variant in stored["variants"]] == ["", ""]
 
-
 def test_barcode_fields_remain_unconfigured(client) -> None:
     response = client.post(
         "/api/erp/listing-drafts",
@@ -319,7 +327,6 @@ def test_barcode_fields_remain_unconfigured(client) -> None:
     )
 
     assert response.status_code == 422
-
 
 def test_listing_handoff_status_rejects_unallowlisted_publish_flags() -> None:
     from app.api.schemas import ListingDianxiaomiHandoffStatusRequest
@@ -335,7 +342,6 @@ def test_listing_handoff_status_rejects_unallowlisted_publish_flags() -> None:
                 "published": True,
             }
         )
-
 
 def test_listing_image_upload_is_private_and_signature_checked(client, monkeypatch, tmp_path) -> None:
     from types import SimpleNamespace
@@ -371,14 +377,3 @@ def test_listing_image_upload_is_private_and_signature_checked(client, monkeypat
         files={"file": ("fake.png", b"not-an-image", "image/png")},
     )
     assert invalid.status_code == 415
-
-
-def test_product_edit_page_renders_and_drafts_are_database_rows(client, db_session) -> None:
-    page = client.get("/product-edit")
-    assert page.status_code == 200
-    assert "商品刊登工作台" in page.text
-    assert "SKU" in page.text
-
-    saved = client.post("/api/erp/listing-drafts", json={"title": "模板检查"})
-    assert saved.status_code == 201
-    assert db_session.get(ProductListingDraft, saved.json()["id"]) is not None

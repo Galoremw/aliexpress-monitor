@@ -57,10 +57,10 @@
       <section class="listing-panel" aria-labelledby="skuTitle">
         <div class="listing-section-heading"><div><span class="listing-step">02</span><div><h2 id="skuTitle">多变体 SKU 规格矩阵</h2><p>每行对应一个可售变体，建议售价按成本公式预填。</p></div></div><button id="addVariantButton" class="button small-button" type="button">＋ 添加变体</button></div>
         <div class="sku-generator-toolbar">
-          <label>店铺前缀<input id="skuShopPrefix" maxlength="64" placeholder="SHOP"></label>
-          <label>型号 / 款式编码<input id="skuModelCode" maxlength="64" placeholder="MODEL-01"></label>
-          <button id="generateSkuCodes" class="button small-button" type="button">批量建议 / 生成 SKU</button>
-          <p id="skuGenerationStatus" aria-live="polite">格式：大写前缀-款式-规格片段；片段留空时使用变体规格名，只应用于空白或本工具生成的 SKU。</p>
+          <label>Shop prefix<input id="skuShopPrefix" maxlength="64" placeholder="SHOP"></label>
+          <label>Model code<input id="skuModelCode" maxlength="64" placeholder="MODEL-01"></label>
+          <button id="generateSkuCodes" class="button small-button" type="button">Bulk suggest / generate SKUs</button>
+          <p id="skuGenerationStatus" aria-live="polite">Format: uppercase prefix-model-specification; a blank fragment uses the variant name. Only blank or server-generated SKUs are updated.</p>
         </div>
         <div class="bulk-toolbar">
           <span>批量设置</span>
@@ -71,7 +71,7 @@
         </div>
         <div class="listing-table-wrap">
           <table class="sku-matrix">
-            <thead><tr><th>变体规格名</th><th>SKU 规格片段</th><th>变体 SKU 编码</th><th>供货底价（¥）</th><th>建议售价（¥）</th><th>库存数量</th><th>变体图片预览</th><th>条码（未配置）</th><th aria-label="操作"></th></tr></thead>
+            <thead><tr><th>变体规格名</th><th>SKU specification fragment</th><th>变体 SKU 编码</th><th>供货底价（¥）</th><th>建议售价（¥）</th><th>库存数量</th><th>变体图片预览</th><th>Barcode (unconfigured)</th><th aria-label="操作"></th></tr></thead>
             <tbody id="variantRows"></tbody>
           </table>
           <div id="emptyVariants" class="empty-inline" hidden>还没有规格变体，点击“添加变体”开始维护。</div>
@@ -89,11 +89,11 @@
         </div>
         <div id="imageGallery" class="image-gallery"></div>
         <div id="imageDropZone" class="image-drop-zone" tabindex="0" aria-label="Drop product images here or paste an image">
-          <span>Drop image files here, or press Ctrl+V to paste an image</span>
+          <span>Drop image files here, or press Ctrl+V to paste an image.</span>
           <button id="uploadImagesButton" class="button small-button" type="button">Upload images</button>
           <input id="imageFileInput" type="file" accept="image/jpeg,image/png,image/gif,image/webp" multiple hidden>
         </div>
-        <p class="listing-hint">URL 图片和上传的本地图片都会显示在这里；预览仅限已登录用户，列表顺序就是轮播顺序。</p>
+        <p class="listing-hint">图片以 URL 方式管理并在此预览；列表顺序就是轮播顺序。</p>
       </section>
 
       <section class="listing-panel" aria-labelledby="logisticsTitle">
@@ -107,12 +107,55 @@
           <label>单件总重（kg）<input id="totalWeightKg" type="number" min="0" step="0.001" placeholder="kg"></label>
           <label id="slicedWeightField">切片克重（g）<input id="slicedWeightG" type="number" min="0" step="0.01" placeholder="g"></label>
         </div>
-        <div id="logisticsEstimate" class="logistics-estimate" aria-live="polite"><span class="estimate-icon">◇</span><span>填入商品尺寸后自动匹配纸箱，并估算装箱总重。</span></div>
+        <div id="logisticsEstimate" class="logistics-estimate" aria-live="polite"><span class="estimate-icon">◇</span><span>填入商品尺寸后自动匹配纸箱（如 10 号半纸箱），并估算装箱总重。</span></div>
         <div class="fee-strip"><span>包装费 <strong>¥1.00</strong></span><span>物流费 <strong>¥0.40</strong></span><span>定价倍率 <strong>2.1×</strong></span></div>
       </section>
 
+      <details class="listing-panel compliance-panel" id="compliancePanel">
+        <summary><span class="listing-step">05</span><span><strong>Customs and compliance</strong><small>Collapsed panel · shop and category templates</small></span></summary>
+        <div class="compliance-template-row">
+          <label>Applicable template<select id="complianceTemplate"><option value="">Use matching defaults</option></select></label>
+          <button id="saveComplianceTemplate" class="button small-button" type="button">Save current values as template</button>
+        </div>
+        <div class="listing-field-grid compliance-grid">
+          <label>HS code<input id="hsCode" maxlength="32" autocomplete="off"></label>
+          <label>Country of origin<input id="originCountry" maxlength="128" autocomplete="off"></label>
+          <label>Customs name (English)<input id="customsNameEn" maxlength="255"></label>
+          <label>Customs name (Chinese)<input id="customsNameZh" maxlength="255"></label>
+          <label>Material<input id="complianceMaterial" maxlength="128"></label>
+          <label>EU responsible person option<select id="responsiblePersonOption"><option value="">Custom details</option></select></label>
+        </div>
+        <div class="compliance-person-fields">
+          <h3>EU responsible person details</h3>
+          <div class="listing-field-grid compliance-grid">
+            <label>Name<input id="rpName" maxlength="128"></label>
+            <label>Organization<input id="rpOrganization" maxlength="255"></label>
+            <label>Address<input id="rpAddress" maxlength="512"></label>
+            <label>Postal code<input id="rpPostalCode" maxlength="32"></label>
+            <label>City<input id="rpCity" maxlength="128"></label>
+            <label>Country<input id="rpCountry" maxlength="128"></label>
+            <label>Email<input id="rpEmail" maxlength="254" type="email"></label>
+            <label>Phone<input id="rpPhone" maxlength="64" type="tel"></label>
+          </div>
+          <div class="compliance-option-row">
+            <label>New option label<input id="responsibleOptionLabel" maxlength="128" placeholder="Name this responsibility option"></label>
+            <button id="addResponsibleOption" class="button small-button" type="button">Add option to template</button>
+          </div>
+        </div>
+        <div class="compliance-rule-block">
+          <h3>Package dimensions and weight adjustment</h3>
+          <div class="listing-field-grid compliance-grid">
+            <label>Length (cm)<input id="complianceLengthCm" type="number" min="0" step="0.01"></label>
+            <label>Width (cm)<input id="complianceWidthCm" type="number" min="0" step="0.01"></label>
+            <label>Height (cm)<input id="complianceHeightCm" type="number" min="0" step="0.01"></label>
+            <label>Weight rule<select id="weightAdjustmentMode"><option value="none">No adjustment</option><option value="add_grams">Add grams</option><option value="multiply">Multiply weight</option><option value="minimum_grams">Minimum grams</option></select></label>
+            <label>Rule value<input id="weightAdjustmentValue" type="number" min="0" step="0.01"></label>
+          </div>
+        </div>
+      </details>
+
       <section class="listing-panel" aria-labelledby="descriptionTitle">
-        <div class="listing-section-heading"><div><span class="listing-step">05</span><div><h2 id="descriptionTitle">卖点与商品详情</h2><p>一行一条核心卖点，同时维护电脑端和手机端描述。</p></div></div></div>
+        <div class="listing-section-heading"><div><span class="listing-step">06</span><div><h2 id="descriptionTitle">卖点与商品详情</h2><p>一行一条核心卖点，同时维护电脑端和手机端描述。</p></div></div></div>
         <label class="listing-block-label" for="sellingPoints">核心卖点（每行一条）</label>
         <textarea id="sellingPoints" rows="4" placeholder="轻巧耐用，适合日常使用&#10;简洁设计，方便收纳"></textarea>
         <div class="listing-field-grid description-grid">
@@ -126,11 +169,11 @@
 
     <aside class="listing-sidebar">
       <section class="listing-panel sidebar-card"><p class="eyebrow">DRAFT STATUS</p><h2 id="draftName">新建商品草稿</h2><span id="draftStatus" class="draft-status">待保存</span><p id="draftUpdated" class="sidebar-muted">完善信息后保存，草稿会保留在本地数据库。</p>
-        <div class="sidebar-rule"></div><h3>发布接口</h3><button id="pushPlatformButton" class="button sidebar-button" type="button">推送到平台草稿箱</button><button id="pushDianxiaomiButton" class="button sidebar-button" type="button">推送到店小秘采集箱</button><p class="sidebar-muted">推送结果和配置错误会显示在这里，并保存在草稿中。</p>
+        <div class="sidebar-rule"></div><h3>发布接口</h3><button id="pushPlatformButton" class="button sidebar-button" type="button">推送到平台草稿箱</button><button id="pushDianxiaomiButton" class="button sidebar-button" type="button">推送到店小秘采集箱</button><p class="sidebar-muted">接口已预留，连接平台后可启用。</p>
       </section>
       <section class="listing-panel sidebar-card"><div class="sidebar-list-heading"><div><p class="eyebrow">SAVED DRAFTS</p><h2>最近草稿</h2></div><button id="refreshDraftsButton" class="text-button" type="button">刷新</button></div><div id="savedDrafts" class="saved-draft-list"><p class="sidebar-muted">正在读取草稿…</p></div></section>
     </aside>
   </div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/product_edit.js?v=20270101-2" defer></script>{% endblock %}
+{% block scripts %}<script src="/static/product_edit.js?v=20270103-1" defer></script>{% endblock %}

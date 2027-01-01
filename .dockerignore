@@ -10,6 +10,9 @@ build
 app/static/downloads
 extension
 tests
-docs
+docs/*
+!docs/evidence/
+docs/evidence/*
+!docs/evidence/real_online_listings_dianxiaomi.json
 frontend/node_modules
 frontend/dist

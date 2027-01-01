@@ -1,20 +1,23 @@
-from contextlib import asynccontextmanager
+﻿from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
-from app.listing_upload_limit import ListingUploadBodyLimitMiddleware
-from app.public_static import PublicStaticFiles
 from app.api.router import router
 from app.api.reviews import router as reviews_router
 from app.api.auth import router as auth_router
 from app.api.pricing import router as pricing_router
 from app.api.erp import router as erp_router
+from app.api.erp_orders import router as erp_orders_router
+from app.api.procurement import router as procurement_router
+from app.api.procurement_mappings import router as procurement_mappings_router
 from app.core.config import get_settings
 from app.db.session import get_session_factory
 from app.core.auth import ensure_bootstrap_admin
+from app.listing_upload_limit import ListingUploadBodyLimitMiddleware
+from app.public_static import PublicStaticFiles
 from app.scheduler import create_scheduler
 from app.dashboard.router import router as dashboard_router
 from app.dashboard.pricing import router as pricing_page_router
@@ -54,13 +57,13 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
-templates = Jinja2Templates(directory="app/templates")
 app.add_middleware(ListingUploadBodyLimitMiddleware)
+templates = Jinja2Templates(directory="app/templates")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_frontend_origins + ["http://127.0.0.1:8000", "http://localhost:8000"],
     allow_origin_regex=settings.extension_allowed_origin_regex,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
     allow_credentials=True,
 )
@@ -70,6 +73,9 @@ app.include_router(auth_router)
 app.include_router(dashboard_router)
 app.include_router(pricing_router)
 app.include_router(erp_router)
+app.include_router(erp_orders_router)
+app.include_router(procurement_router)
+app.include_router(procurement_mappings_router)
 app.include_router(pricing_page_router)
 app.include_router(erp_page_router)
 app.mount("/static", PublicStaticFiles(directory="app/static"), name="static")

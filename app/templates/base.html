@@ -1,19 +1,31 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{% block title %}AliExpress 竞品监控{% endblock %}{% if request.query_params.get("dianxiaomi_worker") == "1" %} · 隔离 Chrome 工作模式{% endif %}</title>
-    <link rel="stylesheet" href="/static/dashboard.css?v=monitor-review-shortcut-20261117">
+    <title>{% block title %}汐 ERP{% endblock %}{% if request.query_params.get("dianxiaomi_worker") == "1" %} · 隔离 Chrome 工作模式{% endif %}</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="alternate icon" type="image/x-icon" href="/static/favicon.ico">
+    <link rel="apple-touch-icon" href="/static/favicon.png">
+    <link rel="stylesheet" href="/static/dashboard.css?v=xi-erp-20261230">
     {% block styles %}{% endblock %}
   </head>
   <body>
     <header class="topbar">
-      <a class="brand" href="/">AliExpress 竞品监控</a>
+      <a class="brand" href="/" title="汐 ERP">
+        <img class="brand-logo" src="/static/favicon.svg" alt="汐 ERP" width="22" height="22" style="border-radius: 5px; vertical-align: middle; margin-right: 6px;">
+        <span>汐 ERP</span>
+      </a>
       {% if request.query_params.get("dianxiaomi_worker") == "1" %}<span class="worker-mode-badge">隔离 Chrome 工作模式</span>{% endif %}
       <nav aria-label="主导航">
         <a href="/">监控台</a>
         <a href="/selection-qualification">选品候选</a>
+        <a href="/online-listings">在售商品</a>
+        <a href="/orders">全托管订单</a>
+        <a href="/product-edit">刊登工作台</a>
+        <a href="/commodity-products">商品中台</a>
+        <a href="/inventory">仓库库存</a>
+        <a href="/procurement">采购管理</a>
         <a href="/manual">人工处理</a>
         <a href="/reviews/insights">评论洞察</a>
         <a href="/product-edit">商品刊登工作台</a>

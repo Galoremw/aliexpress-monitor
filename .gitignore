@@ -25,3 +25,5 @@ frontend/.env.local
 # Pytest temporary directories using underscore names and test snapshots.
 .pytest_tmp_*/
 .test-tmp/
+
+scanned_products.json

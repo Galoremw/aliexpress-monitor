@@ -8,6 +8,7 @@ WORKDIR /app
 COPY pyproject.toml ./
 COPY app ./app
 COPY scripts ./scripts
+COPY docs/evidence/real_online_listings_dianxiaomi.json ./docs/evidence/real_online_listings_dianxiaomi.json
 COPY alembic ./alembic
 COPY alembic.ini ./
 RUN pip install --no-cache-dir .

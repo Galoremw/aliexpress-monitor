@@ -1,4 +1,4 @@
-"""Persist external listing push outcomes."""
+"""Persist save-only listing push outcomes after the ERP listing migrations."""
 
 from collections.abc import Sequence
 
@@ -6,8 +6,8 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision: str = "20261230_0024"
-down_revision: str | None = "20261230_0023"
+revision: str = "20270103_0030"
+down_revision: str | None = "20270102_0026"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
