@@ -860,6 +860,7 @@ class ProductListingDraft(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     platform: Mapped[str] = mapped_column(String(32), default="aliexpress", nullable=False)
     store_name: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    sku_config_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     title: Mapped[str] = mapped_column(String(512), default="", nullable=False)
     category_path: Mapped[str] = mapped_column(String(512), default="", nullable=False)
     attributes_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
@@ -877,9 +878,60 @@ class ProductListingDraft(Base):
     dianxiaomi_push_status: Mapped[str] = mapped_column(
         String(32), default="not_connected", nullable=False
     )
+    platform_push_result_json: Mapped[dict[str, Any]] = mapped_column(
+        JSON, default=dict, nullable=False
+    )
+    dianxiaomi_push_result_json: Mapped[dict[str, Any]] = mapped_column(
+        JSON, default=dict, nullable=False
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
+    dianxiaomi_handoffs: Mapped[list["ListingDianxiaomiHandoff"]] = relationship(
+        back_populates="draft", cascade="all, delete-orphan"
+    )
+
+
+class ListingDianxiaomiHandoff(Base):
+    """A saved-only listing task queued for a Dianxiaomi-capable browser worker."""
+
+    __tablename__ = "listing_dianxiaomi_handoffs"
+    __table_args__ = (
+        UniqueConstraint("idempotency_key", name="uq_listing_dianxiaomi_handoffs_idempotency"),
+        CheckConstraint(
+            "target IN ('collection_box', 'pending_draft')",
+            name="ck_listing_dianxiaomi_handoffs_target",
+        ),
+        CheckConstraint(
+            "status IN ('PENDING', 'CLAIMED', 'SUCCEEDED', 'FAILED', 'CANCELED')",
+            name="ck_listing_dianxiaomi_handoffs_status",
+        ),
+        Index("ix_listing_dianxiaomi_handoffs_status_created", "status", "created_at"),
+        Index("ix_listing_dianxiaomi_handoffs_draft_created", "draft_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    draft_id: Mapped[int] = mapped_column(
+        ForeignKey("product_listing_drafts.id", ondelete="CASCADE"), nullable=False
+    )
+    target: Mapped[str] = mapped_column(String(32), default="collection_box", nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="PENDING", nullable=False)
+    worker_id: Mapped[str | None] = mapped_column(String(128))
+    external_id: Mapped[str | None] = mapped_column(String(128))
+    error_message: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    draft: Mapped[ProductListingDraft] = relationship(back_populates="dianxiaomi_handoffs")

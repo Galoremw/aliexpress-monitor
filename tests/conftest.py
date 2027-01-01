@@ -4,7 +4,11 @@ from pathlib import Path
 
 import pytest
 
-os.environ.setdefault("AUTH_REQUIRED", "false")
+os.environ["AUTH_REQUIRED"] = "false"
+os.environ["SCHEDULER_ENABLED"] = "false"
+from app.core.config import get_settings
+
+get_settings.cache_clear()
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -33,6 +37,9 @@ def client(db_session: Session) -> Generator[TestClient, None, None]:
         yield db_session
 
     app.dependency_overrides[get_db] = override_db
+    app.state.test_db_session = db_session
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+    if hasattr(app.state, "test_db_session"):
+        del app.state.test_db_session

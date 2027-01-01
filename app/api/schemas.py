@@ -749,6 +749,18 @@ class DianxiaomiWorkerStatusRequest(BaseModel):
     detail: dict[str, Any] = Field(default_factory=dict)
 
 
+class ListingDianxiaomiHandoffStatusRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["SUCCEEDED", "FAILED"]
+    target: Literal["collection_box", "pending_draft"] | None = None
+    save_only: Literal[True] | None = None
+    draft_only: Literal[True] | None = None
+    publish: Literal[False] | None = None
+    external_id: str | None = Field(default=None, max_length=128)
+    error_message: str | None = Field(default=None, max_length=2000)
+
+
 class DianxiaomiWorkerHandoffRead(BaseModel):
     handoff_id: int
     batch_id: str

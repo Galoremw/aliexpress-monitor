@@ -38,6 +38,10 @@ services:
       PRICING_SERVICE_TOKEN: ${PRICING_SERVICE_TOKEN:-}
       SELECTION_SERVICE_TOKEN: ${SELECTION_SERVICE_TOKEN:-}
       DIANXIAOMI_SERVICE_TOKEN: ${DIANXIAOMI_SERVICE_TOKEN:-}
+      DIANXIAOMI_LISTING_API_URL: ${DIANXIAOMI_LISTING_API_URL:-}
+      DIANXIAOMI_LISTING_API_TOKEN: ${DIANXIAOMI_LISTING_API_TOKEN:-}
+      BASE_URL: ${BASE_URL:-}
+      LISTING_IMAGE_UPLOAD_DIR: ${LISTING_IMAGE_UPLOAD_DIR:-app/data/listing-uploads/{draft_id}}
     networks:
       default: {}
       dianxiaomi-pricing-bridge:
@@ -45,6 +49,8 @@ services:
           - monitor-pricing
     ports:
       - "${BACKEND_BIND_HOST:-127.0.0.1}:${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - listing_uploads:/app/app/data/listing-uploads
     depends_on:
       postgres:
         condition: service_healthy
@@ -99,6 +105,7 @@ services:
 
 volumes:
   postgres_data:
+  listing_uploads:
 
 networks:
   dianxiaomi-pricing-bridge:

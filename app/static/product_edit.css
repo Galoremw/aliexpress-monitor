@@ -34,18 +34,22 @@
 .icon-button { display: grid; width: 31px; min-height: 32px; place-items: center; border: 1px solid #d9dfdc; border-radius: 4px; background: #fff; color: #66716d; cursor: pointer; }
 .icon-button:hover { border-color: #b42318; color: #b42318; }
 .bulk-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin: -4px 0 12px; padding: 9px 10px; border: 1px solid #e6ece8; border-radius: 4px; background: #f8faf9; }
+.sku-generator-toolbar { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(150px, 1fr) auto; align-items: end; gap: 9px; margin: -4px 0 12px; padding: 11px; border: 1px solid #d8e7de; border-radius: 4px; background: #f6faf7; }
+.sku-generator-toolbar p { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 11px; }
+.sku-generator-toolbar p.is-error { color: var(--danger); }
 .bulk-toolbar > span { margin-right: 2px; color: var(--muted); font-size: 11px; font-weight: 700; }
 .bulk-toolbar label { display: flex !important; align-items: center; gap: 5px !important; font-size: 11px !important; }
 .bulk-toolbar input { width: 82px; min-height: 30px; padding: 4px 7px; }
 .listing-table-wrap { overflow-x: auto; }
-.sku-matrix { width: 100%; min-width: 870px; border-collapse: collapse; text-align: left; }
+.sku-matrix { width: 100%; min-width: 1120px; border-collapse: collapse; text-align: left; }
 .sku-matrix th, .sku-matrix td { padding: 8px 7px; border-bottom: 1px solid #e8eeea; vertical-align: middle; }
 .sku-matrix th { color: var(--muted); font-size: 10px; font-weight: 700; white-space: nowrap; }
 .sku-matrix td input { min-height: 34px; padding: 6px 7px; font-size: 12px; }
 .sku-matrix td:nth-child(1) { min-width: 142px; }
-.sku-matrix td:nth-child(2) { min-width: 132px; }
-.sku-matrix td:nth-child(3), .sku-matrix td:nth-child(4), .sku-matrix td:nth-child(5) { min-width: 102px; }
-.sku-matrix td:nth-child(6) { min-width: 95px; }
+.sku-matrix td:nth-child(2), .sku-matrix td:nth-child(3) { min-width: 132px; }
+.sku-matrix td:nth-child(4), .sku-matrix td:nth-child(5), .sku-matrix td:nth-child(6) { min-width: 102px; }
+.sku-matrix td:nth-child(7) { min-width: 95px; }
+.sku-matrix td:nth-child(8) input { min-width: 110px; background: #f2f4f3; color: #7a8580; }
 .variant-preview { display: flex; align-items: center; gap: 6px; }
 .variant-preview img { width: 35px; height: 35px; object-fit: cover; border: 1px solid var(--line); border-radius: 3px; }
 .variant-preview span { color: #9ca7a2; font-size: 10px; }
@@ -53,6 +57,9 @@
 .empty-inline { padding: 20px; color: var(--muted); text-align: center; font-size: 12px; }
 .image-add-row { display: grid; grid-template-columns: minmax(170px, 1.4fr) minmax(130px, .8fr) minmax(130px, .8fr) auto; align-items: end; gap: 9px; }
 .image-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; margin-top: 15px; }
+.image-drop-zone { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 13px; border: 1px dashed #aebfb5; border-radius: 5px; background: #f8fbf9; color: var(--muted); font-size: 12px; }
+.image-drop-zone.is-dragging { border-color: var(--accent); background: #edf7f1; color: var(--ink); }
+.image-drop-zone:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .image-card { min-width: 0; padding: 7px; border: 1px solid #e0e7e3; border-radius: 5px; background: #fbfcfb; }
 .image-card img { display: block; width: 100%; height: 112px; object-fit: cover; border-radius: 3px; background: #f1f4f2; }
 .image-card-meta { display: grid; gap: 2px; margin: 7px 0; }
@@ -99,7 +106,10 @@
   .platform-mark { display: none; }
   .listing-packaging-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .image-add-row { grid-template-columns: 1fr 1fr; }
+  .sku-generator-toolbar { grid-template-columns: 1fr; }
+  .sku-generator-toolbar p { grid-column: auto; }
   .image-url-field { grid-column: 1 / -1; }
+  .image-drop-zone { align-items: flex-start; flex-direction: column; }
   .listing-sidebar { grid-template-columns: 1fr; }
   .title-meter-row { align-items: flex-start; flex-direction: column; gap: 3px; }
 }

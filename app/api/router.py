@@ -39,6 +39,7 @@ from app.api.schemas import (
     DianxiaomiWorkerSelectRequest,
     DianxiaomiWorkerHandoffRead,
     DianxiaomiWorkerStatusRequest,
+    ListingDianxiaomiHandoffStatusRequest,
     BrowserStoreDiscoveryRead,
     BrowserStoreDiscoveryRequest,
     CollectionAttemptRead,
@@ -94,6 +95,7 @@ from app.db.models import (
     CollectionAttempt,
     DianxiaomiHandoff,
     DianxiaomiQueueControl,
+    ListingDianxiaomiHandoff,
     ManualCollectionTask,
     Product,
     ProductDailyMetric,
@@ -182,6 +184,11 @@ from app.services.dianxiaomi import (
     select_dianxiaomi_worker,
     serialize_handoff,
     update_handoff,
+)
+from app.services.listing_handoffs import (
+    claim_listing_handoff,
+    serialize_listing_handoff,
+    update_listing_handoff,
 )
 from app.services.selection_qualification import (
     evaluate_all_selection_candidates,
@@ -1333,6 +1340,62 @@ def update_dianxiaomi_docker_handoff(
         "status": updated.status,
         "detail": updated.detail_json,
     }
+
+
+@router.post(
+    "/integrations/dianxiaomi/worker/listing-handoffs/claim",
+    dependencies=[Depends(require_dianxiaomi_service_token)],
+)
+def claim_dianxiaomi_listing_handoff(
+    worker_id: str = Header(alias="X-Dianxiaomi-Worker-ID", min_length=1, max_length=128),
+    db: Session = Depends(get_db),
+) -> dict | None:
+    try:
+        row = claim_listing_handoff(db, worker_id)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return serialize_listing_handoff(row) if row else None
+
+
+@router.post(
+    "/integrations/dianxiaomi/worker/listing-handoffs/{handoff_id}/status",
+    dependencies=[Depends(require_dianxiaomi_service_token)],
+)
+def update_dianxiaomi_listing_handoff(
+    handoff_id: int,
+    payload: ListingDianxiaomiHandoffStatusRequest,
+    worker_id: str = Header(alias="X-Dianxiaomi-Worker-ID", min_length=1, max_length=128),
+    db: Session = Depends(get_db),
+) -> dict:
+    row = db.get(ListingDianxiaomiHandoff, handoff_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Dianxiaomi listing handoff not found")
+    try:
+        updated = update_listing_handoff(
+            db,
+            row,
+            worker_id,
+            payload.status,
+            target=payload.target,
+            save_only=payload.save_only,
+            draft_only=payload.draft_only,
+            publish=payload.publish,
+            external_id=payload.external_id,
+            error_message=payload.error_message,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    updated.draft.dianxiaomi_push_status = "saved" if updated.status == "SUCCEEDED" else "failed"
+    updated.draft.dianxiaomi_push_result_json = {
+        "handoff_id": updated.id,
+        "idempotency_key": updated.idempotency_key,
+        "target": updated.target,
+        "external_id": updated.external_id,
+        "message": updated.error_message or "Dianxiaomi saved the listing to collection or pending draft.",
+    }
+    db.commit()
+    db.refresh(updated)
+    return serialize_listing_handoff(updated)
 
 
 @router.post(

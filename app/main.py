@@ -4,8 +4,9 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
-from fastapi.staticfiles import StaticFiles
 
+from app.listing_upload_limit import ListingUploadBodyLimitMiddleware
+from app.public_static import PublicStaticFiles
 from app.api.router import router
 from app.api.reviews import router as reviews_router
 from app.api.auth import router as auth_router
@@ -54,6 +55,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
 templates = Jinja2Templates(directory="app/templates")
+app.add_middleware(ListingUploadBodyLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_frontend_origins + ["http://127.0.0.1:8000", "http://localhost:8000"],
@@ -70,7 +72,7 @@ app.include_router(pricing_router)
 app.include_router(erp_router)
 app.include_router(pricing_page_router)
 app.include_router(erp_page_router)
-app.mount("/static", StaticFiles(directory="app/static"), name="static")
+app.mount("/static", PublicStaticFiles(directory="app/static"), name="static")
 
 
 @app.get("/login", response_class=HTMLResponse, include_in_schema=False)

@@ -1,4 +1,6 @@
 .env
+app/static/uploads/listing/
+app/data/listing-uploads/
 .venv/
 __pycache__/
 *.py[cod]

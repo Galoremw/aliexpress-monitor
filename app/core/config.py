@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     pricing_service_token: str | None = None
     selection_service_token: str | None = None
     dianxiaomi_service_token: str | None = None
+    dianxiaomi_listing_api_url: str | None = None
+    dianxiaomi_listing_api_token: str | None = None
+    base_url: str | None = None
+    listing_image_upload_dir: str = "app/data/listing-uploads/{draft_id}"
 
 
 @lru_cache
