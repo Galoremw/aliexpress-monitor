@@ -1,4 +1,4 @@
-﻿from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,6 +12,7 @@ from app.api.auth import router as auth_router
 from app.api.pricing import router as pricing_router
 from app.api.erp import router as erp_router
 from app.api.erp_orders import router as erp_orders_router
+from app.api.managed_orders import router as managed_orders_router
 from app.api.procurement import router as procurement_router
 from app.api.procurement_mappings import router as procurement_mappings_router
 from app.core.config import get_settings
@@ -72,6 +73,7 @@ app.include_router(dashboard_router)
 app.include_router(pricing_router)
 app.include_router(erp_router)
 app.include_router(erp_orders_router)
+app.include_router(managed_orders_router)
 app.include_router(procurement_router)
 app.include_router(procurement_mappings_router)
 app.include_router(pricing_page_router)

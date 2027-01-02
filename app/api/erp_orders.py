@@ -31,11 +31,13 @@ def _serialize_item(item) -> dict[str, Any]:
         "product_title": item.product_title,
         "image_url": item.image_url,
         "quantity": item.quantity,
-        "supply_price": item.supply_price,
+        "supply_price": item.supply_price if item.supply_price_known else None,
+        "supply_price_known": item.supply_price_known,
         "cost_price": item.cost_price,
         "total_supply_amount": item.total_supply_amount,
         "total_cost_amount": item.total_cost_amount,
-        "estimated_gross_profit": item.estimated_gross_profit,
+        "estimated_gross_profit": item.estimated_gross_profit if item.supply_price_known else None,
+        "gross_margin_rate": ((item.supply_price - item.cost_price) / item.supply_price * 100) if item.supply_price_known and item.supply_price > 0 else None,
     }
 
 
@@ -46,6 +48,7 @@ def _serialize_order(order: SalesOrder) -> dict[str, Any]:
         "store_name": order.store_name,
         "order_type": order.order_type,
         "status": order.status,
+        "fulfillment_status": order.fulfillment_status,
         "tracking_number": order.tracking_number,
         "deadline_at": order.deadline_at,
         "shipped_at": order.shipped_at,

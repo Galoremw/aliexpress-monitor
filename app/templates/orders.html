@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% block title %}全托管订单工作台{% endblock %}
-{% block styles %}<link rel="stylesheet" href="/static/orders.css?v=20261230-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/orders.css?v=20270102-1">{% endblock %}
 {% block content %}
 <div id="salesOrders" class="orders-page">
   <div class="orders-breadcrumb"><a href="/">工作台</a><span>/</span><strong>全托管订单</strong></div>
   <section class="orders-heading">
     <div><p class="orders-eyebrow">ALIEXPRESS MANAGED · FINANCE</p><h1>全托管订单</h1><p class="orders-subtitle">跟进 JIT 发货时限，并按 SKU 成本核算订单毛利</p></div>
+    <div class="orders-sync-actions"><button class="orders-sync" id="syncGspOrders" type="button">&#x1F504; &#x540C;&#x6B65;&#x901F;&#x5356;&#x901A;&#x540E;&#x53F0;&#x8BA2;&#x5355;</button><span id="gspSyncStatus" role="status">&#x5C1A;&#x672A;&#x540C;&#x6B65;</span></div>
     <a class="orders-export" id="exportOrders" href="/api/erp/orders/export">导出财务 CSV</a>
   </section>
 
@@ -33,4 +34,4 @@
   </section>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/orders.js?v=20261230-1" defer></script>{% endblock %}
+{% block scripts %}<script src="/static/orders.js?v=20270102-1" defer></script>{% endblock %}

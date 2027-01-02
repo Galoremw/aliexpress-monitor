@@ -165,9 +165,9 @@ def sales_orders_summary(
 
     line_totals = select(
         func.coalesce(func.sum(SalesOrderItem.quantity), 0),
-        func.coalesce(func.sum(SalesOrderItem.total_supply_amount), 0),
+        func.coalesce(func.sum(case((SalesOrderItem.supply_price_known.is_(True), SalesOrderItem.total_supply_amount), else_=0)), 0),
         func.coalesce(func.sum(SalesOrderItem.total_cost_amount), 0),
-        func.coalesce(func.sum(SalesOrderItem.estimated_gross_profit), 0),
+        func.coalesce(func.sum(case((SalesOrderItem.supply_price_known.is_(True), SalesOrderItem.estimated_gross_profit), else_=0)), 0),
     ).select_from(SalesOrderItem).join(SalesOrder, SalesOrder.id == SalesOrderItem.order_id)
     if conditions:
         line_totals = line_totals.where(*conditions)
@@ -224,6 +224,7 @@ def sync_or_create_sales_order(
         "order_type",
         "status",
         "tracking_number",
+        "fulfillment_status",
     ):
         if field in payload:
             value = payload[field]
@@ -251,6 +252,7 @@ def sync_or_create_sales_order(
             raise ValueError("order item quantity must be positive")
         supply_price = _money(line.get("supply_price", line.get("supply_price_each")))
         supplied_cost = line.get("cost_price")
+        supply_price_known = line.get("supply_price_known", True) is not False
         cost_price = (
             _money(supplied_cost)
             if supplied_cost is not None and supplied_cost != ""
@@ -267,12 +269,13 @@ def sync_or_create_sales_order(
             image_url=line.get("image_url") or None,
             quantity=quantity,
             supply_price=supply_price,
+            supply_price_known=supply_price_known,
             cost_price=cost_price,
-            total_supply_amount=(supply_price * quantity).quantize(MONEY_QUANTUM),
+            total_supply_amount=(supply_price * quantity).quantize(MONEY_QUANTUM) if supply_price_known else Decimal("0"),
             total_cost_amount=(cost_price * quantity).quantize(MONEY_QUANTUM),
             estimated_gross_profit=((supply_price - cost_price) * quantity).quantize(
                 MONEY_QUANTUM
-            ),
+            ) if supply_price_known else Decimal("0"),
         )
         order.items.append(item)
 

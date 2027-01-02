@@ -1510,6 +1510,7 @@ class SalesOrder(Base):
     )
     tracking_number: Mapped[str | None] = mapped_column(String(128))
     deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    fulfillment_status: Mapped[str | None] = mapped_column(String(128))
     shipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -1552,6 +1553,9 @@ class SalesOrderItem(Base):
     supply_price: Mapped[Decimal] = mapped_column(
         Numeric(10, 4), default=Decimal("0"), server_default="0", nullable=False
     )
+    supply_price_known: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true"), nullable=False
+    )
     cost_price: Mapped[Decimal] = mapped_column(
         Numeric(10, 4), server_default="0", nullable=False
     )
@@ -1574,6 +1578,22 @@ class SalesOrderItem(Base):
     )
 
 
+class ManagedOrdersSyncState(Base):
+    """Non-secret health and last-run metadata for the Chrome-backed GSP session."""
+
+    __tablename__ = "managed_orders_sync_state"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_managed_orders_sync_state_singleton"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+    session_status: Mapped[str] = mapped_column(String(24), default="unknown", nullable=False)
+    source_url: Mapped[str | None] = mapped_column(String(2048))
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(String(1000))
+    last_order_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_item_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
 def _calculate_sales_order_item_totals(item: SalesOrderItem, connection=None) -> None:
     quantity = int(item.quantity or 0)
     supply_price = Decimal(str(item.supply_price or 0))
@@ -1587,9 +1607,9 @@ def _calculate_sales_order_item_totals(item: SalesOrderItem, connection=None) ->
             ).scalar_one_or_none()
         item.cost_price = inherited_cost if inherited_cost is not None else Decimal("0")
     cost_price = Decimal(str(item.cost_price or 0))
-    item.total_supply_amount = supply_price * quantity
+    item.total_supply_amount = supply_price * quantity if item.supply_price_known is not False else Decimal("0")
     item.total_cost_amount = cost_price * quantity
-    item.estimated_gross_profit = item.total_supply_amount - item.total_cost_amount
+    item.estimated_gross_profit = (item.total_supply_amount - item.total_cost_amount) if item.supply_price_known is not False else Decimal("0")
 
 
 @event.listens_for(SalesOrderItem, "before_insert")

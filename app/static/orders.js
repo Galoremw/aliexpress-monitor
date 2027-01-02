@@ -8,6 +8,8 @@
   const typeFilter = document.querySelector("#typeFilter");
   const keyword = document.querySelector("#orderKeyword");
   const exportLink = document.querySelector("#exportOrders");
+  const syncButton = document.querySelector("#syncGspOrders");
+  const syncStatus = document.querySelector("#gspSyncStatus");
   const pageSize = 25;
   const state = { page: 1, total: 0, storesLoaded: false, timer: null };
   const statusLabels = {
@@ -19,7 +21,7 @@
   };
 
   const escapeText = (value) => String(value ?? "");
-  const money = (value) => `¥${Number(value || 0).toFixed(2)}`;
+  const money = (value) => value == null ? "供货价未知" : `¥${Number(value || 0).toFixed(2)}`;
   const formatDate = (value) => {
     if (!value) return "未设置时限";
     const date = new Date(value);
@@ -106,7 +108,7 @@
     deadline.append(textCell(`deadline-countdown ${countdown.className}`, countdown.label));
     line.append(deadline);
 
-    const status = textCell(`order-status status-${String(order.status || "").toLowerCase().replaceAll("_", "-")}`, statusLabels[order.status] || order.status);
+    const status = textCell(`order-status status-${String(order.status || "").toLowerCase().replaceAll("_", "-")}`, order.fulfillment_status || statusLabels[order.status] || order.status);
     line.append(status);
     return line;
   }
@@ -189,6 +191,95 @@
       showError(error.message);
     }
   }
+
+
+  async function refreshSyncStatus() {
+    if (!syncStatus) return;
+    try {
+      const response = await fetch("/api/managed-orders/status", { credentials: "same-origin" });
+      if (!response.ok) throw new Error("status unavailable");
+      const data = await response.json();
+      const lastSync = data.last_sync_at
+        ? new Date(data.last_sync_at).toLocaleString("zh-CN", { hour12: false })
+        : "尚未同步";
+      syncStatus.textContent = data.session_status === "needs_login"
+        ? `商家后台登录已失效 · 上次同步 ${lastSync}`
+        : data.last_error ? `同步异常 · ${data.last_error}` : `上次同步：${lastSync}`;
+      syncStatus.title = data.source_url || "";
+    } catch {
+      syncStatus.textContent = "同步状态不可用";
+    }
+  }
+
+  function requestGspExtraction() {
+    const requestId = globalThis.crypto?.randomUUID?.() || `gsp-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    return new Promise((resolve) => {
+      const onResult = (event) => {
+        if (event.detail?.request_id !== requestId) return;
+        window.removeEventListener("aliexpress-monitor:managed-orders-sync-result", onResult);
+        window.clearTimeout(timer);
+        resolve(event.detail);
+      };
+      const timer = window.setTimeout(() => {
+        window.removeEventListener("aliexpress-monitor:managed-orders-sync-result", onResult);
+        resolve({ ok: false, code: "extension_unavailable", message: "没有收到 Chrome 扩展响应，请更新并启用 AliExpress 监控采集助手扩展。" });
+      }, 180000);
+      window.addEventListener("aliexpress-monitor:managed-orders-sync-result", onResult);
+      window.dispatchEvent(new CustomEvent("aliexpress-monitor:managed-orders-sync-requested", { detail: { request_id: requestId } }));
+    });
+  }
+
+  async function syncGspOrders() {
+    if (!syncButton) return;
+    const label = syncButton.textContent;
+    syncButton.disabled = true;
+    syncButton.setAttribute("aria-busy", "true");
+    syncButton.textContent = "正在读取后台订单…";
+    try {
+      const extracted = await requestGspExtraction();
+      if (!extracted.ok) {
+        await fetch("/api/managed-orders/session", {
+          method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_status: extracted.code === "needs_login" ? "needs_login" : "error", source_url: extracted.source_url || null, message: extracted.message || "扩展无法读取订单列表。" }),
+        }).catch(() => undefined);
+        await refreshSyncStatus();
+        window.alert(extracted.code === "needs_login"
+          ? "速卖通商家后台登录已失效。请在同一个 Chrome 中登录 csp.aliexpress.com 或 GSP/Supply 后台，重新打开 JIT 订单列表后再同步。"
+          : (extracted.message || "同步失败。请打开 JIT 订单列表并确认浏览器扩展已启用。"));
+        return;
+      }
+      syncButton.textContent = "正在核对 SKU 成本…";
+      const response = await fetch("/api/managed-orders/sync", {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source_url: extracted.source_url, orders: extracted.orders }),
+      });
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => ({}));
+        const detail = typeof errorBody.detail === "string"
+          ? errorBody.detail
+          : Array.isArray(errorBody.detail)
+            ? errorBody.detail.map((entry) => entry?.msg || "").filter(Boolean).join("; ")
+            : "";
+        throw new Error(detail || `同步失败（${response.status}）`);
+      }
+      const result = await response.json();
+      await Promise.all([loadOrders(), refreshSyncStatus()]);
+      const pageNote = extracted.pagination_complete === false
+        ? `仅读取了 ${extracted.scanned_page_count || 1} 页列表，请回到第一页后重试。`
+        : "";
+      const unpricedNote = result.unpriced_item_count ? `，${result.unpriced_item_count} 行供货价未知（不计毛利）` : "";
+      window.alert(`同步完成：${result.order_count} 个订单、${result.item_count} 行商品；新增 ${result.created_count}，更新 ${result.updated_count}，${result.unmatched_cost_count} 个 SKU 未匹配成本${unpricedNote}。${pageNote}`);
+    } catch (error) {
+      window.alert(error.message || "同步失败。请确认当前 Chrome 已登录商家后台并打开订单列表。");
+    } finally {
+      syncButton.disabled = false;
+      syncButton.removeAttribute("aria-busy");
+      syncButton.textContent = label;
+    }
+  }
+
+  syncButton?.addEventListener("click", syncGspOrders);
+  void refreshSyncStatus();
 
   [storeFilter, statusFilter, typeFilter].forEach((control) => control.addEventListener("change", () => {
     state.page = 1;

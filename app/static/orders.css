@@ -80,3 +80,10 @@
   .orders-control select { min-width: 0; flex: 1; }
   .orders-search { flex: 1 1 100%; width: 100%; }
 }
+
+.orders-sync-actions { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.orders-sync-actions span { color: #87938c; font-size: 10px; }
+.orders-sync { min-height: 36px; padding: 0 12px; border: 1px solid #a9d0b5; border-radius: 4px; background: #eff8f2; color: #28794f; font-size: 11px; font-weight: 650; cursor: pointer; }
+.orders-sync:hover { background: #e3f2e7; }
+.orders-sync[aria-busy="true"] { opacity: .68; cursor: progress; }
+@media (max-width: 620px) { .orders-sync-actions { align-items: flex-start; flex-direction: column; } }
