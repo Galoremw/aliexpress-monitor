@@ -72,9 +72,10 @@ def test_compliance_template_inherits_missing_fields_and_draft_values_override(c
         f"/api/erp/listing-drafts/{saved['id']}/push/dianxiaomi-collection"
     )
     assert platform_push.status_code == 501
-    assert dianxiaomi_push.status_code == 501
-    assert platform_push.json()["payload"]["customs"]["hs_code"] == "draft-hs"
-    assert dianxiaomi_push.json()["payload"]["compliance"]["origin_country"] == "China"
+    assert "no listing API is called" in platform_push.json()["detail"]
+    assert dianxiaomi_push.status_code == 200
+    assert dianxiaomi_push.json()["status"] == "pending"
+    assert dianxiaomi_push.json()["target"] == "collection_box"
 
     updated = client.put(
         f"/api/erp/listing-drafts/{saved['id']}",

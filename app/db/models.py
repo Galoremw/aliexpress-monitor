@@ -249,6 +249,7 @@ class ProductListingDraft(Base):
         ForeignKey("listing_compliance_templates.id", ondelete="SET NULL")
     )
     compliance_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    sku_config_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     attributes_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     variants_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
     images_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
@@ -270,6 +271,8 @@ class ProductListingDraft(Base):
     dianxiaomi_push_status: Mapped[str] = mapped_column(
         String(32), default="not_connected", server_default="not_connected", nullable=False
     )
+    platform_push_result_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    dianxiaomi_push_result_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
 
     # Legacy fields retained for backwards compatibility with commodity products
     optimized_title: Mapped[str | None] = mapped_column(String(1024))
@@ -291,6 +294,43 @@ class ProductListingDraft(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
+
+
+class ListingDianxiaomiHandoff(Base):
+    __tablename__ = "listing_dianxiaomi_handoffs"
+    __table_args__ = (
+        CheckConstraint(
+            "target IN ('collection_box', 'pending_draft')",
+            name="ck_listing_dianxiaomi_handoffs_target",
+        ),
+        CheckConstraint(
+            "status IN ('PENDING', 'CLAIMED', 'SUCCEEDED', 'FAILED', 'CANCELED')",
+            name="ck_listing_dianxiaomi_handoffs_status",
+        ),
+        UniqueConstraint("idempotency_key", name="uq_listing_dianxiaomi_handoffs_idempotency"),
+        Index("ix_listing_dianxiaomi_handoffs_status_created", "status", "created_at"),
+        Index("ix_listing_dianxiaomi_handoffs_draft_created", "draft_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    draft_id: Mapped[int] = mapped_column(
+        ForeignKey("product_listing_drafts.id", ondelete="CASCADE"), nullable=False
+    )
+    target: Mapped[str] = mapped_column(String(32), default="collection_box", nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="PENDING", nullable=False)
+    worker_id: Mapped[str | None] = mapped_column(String(128))
+    external_id: Mapped[str | None] = mapped_column(String(128))
+    error_message: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    draft: Mapped[ProductListingDraft] = relationship()
 
 
 class OnlineListing(Base):
