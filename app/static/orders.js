@@ -10,14 +10,23 @@
   const exportLink = document.querySelector("#exportOrders");
   const syncButton = document.querySelector("#syncGspOrders");
   const syncStatus = document.querySelector("#gspSyncStatus");
+  const importForm = document.querySelector("#dianxiaomiJitImportForm");
+  const importFile = document.querySelector("#dianxiaomiJitCsv");
+  const importButton = document.querySelector("#importDianxiaomiJit");
+  const importMessage = document.querySelector("#orderImportMessage");
   const pageSize = 25;
-  const state = { page: 1, total: 0, storesLoaded: false, timer: null };
+  const state = { page: 1, total: 0, timer: null };
   const statusLabels = {
+    PENDING_ACCEPTANCE: "待接单",
     PENDING_SHIP: "待发货",
     SHIPPED: "已发货",
     IN_TRANSIT: "运输中",
+    WAITING_RECEIPT: "待收货",
+    PARTIALLY_RECEIVED: "部分收货",
     DELIVERED: "已送达",
+    COMPLETED: "已完成",
     CANCELED: "已取消",
+    TERMINATED: "已终止",
   };
 
   const escapeText = (value) => String(value ?? "");
@@ -74,10 +83,22 @@
 
     const meta = document.createElement("div");
     meta.className = "order-meta";
-    const orderNo = textCell("order-number", order.order_no);
+    const hasPrepDetails = order.shipping_order_no || order.receiving_warehouse ||
+      order.shipping_warehouse || order.estimated_ship_at;
+    const orderNo = textCell("order-number", hasPrepDetails ? `备货单 ${order.order_no}` : order.order_no);
     const store = textCell("order-store", order.store_name || "未标记店铺");
     const orderType = textCell("order-type", order.order_type || "JIT");
     meta.append(orderNo, store, orderType);
+    if (order.shipping_order_no) {
+      meta.append(textCell("order-store", `发货单号 ${order.shipping_order_no}`));
+    }
+    if (order.receiving_warehouse || order.shipping_warehouse) {
+      const warehouseSummary = [
+        order.receiving_warehouse ? `收货仓 ${order.receiving_warehouse}` : "",
+        order.shipping_warehouse ? `发货仓 ${order.shipping_warehouse}` : "",
+      ].filter(Boolean).join(" · ");
+      meta.append(textCell("order-store", warehouseSummary));
+    }
     line.append(meta);
 
     const product = document.createElement("div");
@@ -103,12 +124,24 @@
 
     const deadline = document.createElement("div");
     deadline.className = "order-deadline";
-    deadline.append(textCell("", formatDate(order.deadline_at)));
-    const countdown = deadlineText(order.deadline_at);
-    deadline.append(textCell(`deadline-countdown ${countdown.className}`, countdown.label));
+    if (order.estimated_ship_at) {
+      deadline.append(textCell("", `预计发货 ${formatDate(order.estimated_ship_at)}`));
+    }
+    const deadlineLabel = hasPrepDetails ? "最晚到仓" : "发货时限";
+    if (order.deadline_at) {
+      deadline.append(textCell("", `${deadlineLabel} ${formatDate(order.deadline_at)}`));
+      const countdown = deadlineText(order.deadline_at);
+      deadline.append(textCell(`deadline-countdown ${countdown.className}`, countdown.label));
+    } else if (!order.estimated_ship_at) {
+      deadline.append(textCell("", "未设置时限"));
+    }
     line.append(deadline);
 
-    const status = textCell(`order-status status-${String(order.status || "").toLowerCase().replaceAll("_", "-")}`, order.fulfillment_status || statusLabels[order.status] || order.status);
+    const label = statusLabels[order.status] || order.status;
+    const status = textCell(`order-status status-${String(order.status || "").toLowerCase().replaceAll("_", "-")}`, label);
+    if (order.fulfillment_status && order.fulfillment_status !== label) {
+      status.append(textCell("order-fulfillment", order.fulfillment_status));
+    }
     line.append(status);
     return line;
   }
@@ -146,8 +179,8 @@
   }
 
   function renderStores(stores) {
-    if (state.storesLoaded) return;
     const current = storeFilter.value;
+    storeFilter.replaceChildren(storeFilter.options[0]);
     stores.forEach((name) => {
       const option = document.createElement("option");
       option.value = name;
@@ -155,7 +188,6 @@
       storeFilter.append(option);
     });
     storeFilter.value = current;
-    state.storesLoaded = true;
   }
 
   function showError(message) {
@@ -280,6 +312,50 @@
 
   syncButton?.addEventListener("click", syncGspOrders);
   void refreshSyncStatus();
+
+  importForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const file = importFile.files?.[0];
+    importMessage.hidden = false;
+    importMessage.classList.remove("is-blocked");
+    importMessage.textContent = "";
+    if (!file) {
+      importMessage.textContent = "请选择 13 列 JIT CSV 文件。";
+      importMessage.classList.add("is-blocked");
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      importMessage.textContent = "文件超过 20 MiB 限制，未上传。";
+      importMessage.classList.add("is-blocked");
+      return;
+    }
+    importButton.disabled = true;
+    importButton.textContent = "正在校验并导入…";
+    importMessage.textContent = "正在校验 13 列 JIT 备货单…";
+    try {
+      const response = await fetch("/api/erp/orders/import/dianxiaomi-jit-prep-13col-v1", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "text/csv; charset=utf-8" },
+        body: file,
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.detail || `导入失败 (${response.status})`);
+      }
+      const message = document.createElement("p");
+      message.textContent = `${data.message} 新建订单 ${data.orders_created}，更新订单 ${data.orders_updated}，未变化订单 ${data.orders_unchanged}；新建 SKU 行 ${data.items_created}，更新 SKU 行 ${data.items_updated}，未变化 SKU 行 ${data.items_unchanged}。`;
+      importMessage.replaceChildren(message);
+      state.page = 1;
+      await loadOrders();
+    } catch (error) {
+      importMessage.textContent = error.message || "导入失败，未确认订单是否写入。";
+      importMessage.classList.add("is-blocked");
+    } finally {
+      importButton.disabled = false;
+      importButton.textContent = "导入 13 列 JIT CSV";
+    }
+  });
 
   [storeFilter, statusFilter, typeFilter].forEach((control) => control.addEventListener("change", () => {
     state.page = 1;

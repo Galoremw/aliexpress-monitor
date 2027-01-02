@@ -1491,7 +1491,8 @@ class SalesOrder(Base):
             "order_type IN ('JIT', '备货', '零售')", name="ck_sales_orders_order_type"
         ),
         CheckConstraint(
-            "status IN ('PENDING_SHIP', 'SHIPPED', 'IN_TRANSIT', 'DELIVERED', 'CANCELED')",
+            "status IN ('PENDING_ACCEPTANCE', 'PENDING_SHIP', 'SHIPPED', 'IN_TRANSIT', "
+            "'WAITING_RECEIPT', 'PARTIALLY_RECEIVED', 'DELIVERED', 'COMPLETED', 'CANCELED', 'TERMINATED')",
             name="ck_sales_orders_status",
         ),
         Index("ix_sales_orders_order_no", "order_no", unique=True),
@@ -1508,9 +1509,13 @@ class SalesOrder(Base):
     status: Mapped[str] = mapped_column(
         String(24), default="PENDING_SHIP", server_default="PENDING_SHIP", nullable=False
     )
+    shipping_order_no: Mapped[str | None] = mapped_column(String(128))
+    receiving_warehouse: Mapped[str | None] = mapped_column(String(255))
+    shipping_warehouse: Mapped[str | None] = mapped_column(String(255))
     tracking_number: Mapped[str | None] = mapped_column(String(128))
     deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     fulfillment_status: Mapped[str | None] = mapped_column(String(128))
+    estimated_ship_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     shipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False

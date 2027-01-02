@@ -1,18 +1,30 @@
 {% extends "base.html" %}
 {% block title %}全托管订单工作台{% endblock %}
-{% block styles %}<link rel="stylesheet" href="/static/orders.css?v=20270102-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/orders.css?v=20270102-2">{% endblock %}
 {% block content %}
 <div id="salesOrders" class="orders-page">
   <div class="orders-breadcrumb"><a href="/">工作台</a><span>/</span><strong>全托管订单</strong></div>
   <section class="orders-heading">
     <div><p class="orders-eyebrow">ALIEXPRESS MANAGED · FINANCE</p><h1>全托管订单</h1><p class="orders-subtitle">跟进 JIT 发货时限，并按 SKU 成本核算订单毛利</p></div>
-    <div class="orders-sync-actions"><button class="orders-sync" id="syncGspOrders" type="button">&#x1F504; &#x540C;&#x6B65;&#x901F;&#x5356;&#x901A;&#x540E;&#x53F0;&#x8BA2;&#x5355;</button><span id="gspSyncStatus" role="status">&#x5C1A;&#x672A;&#x540C;&#x6B65;</span></div>
-    <a class="orders-export" id="exportOrders" href="/api/erp/orders/export">导出财务 CSV</a>
+    <div class="orders-heading-actions">
+      <div class="orders-sync-actions"><button class="orders-sync" id="syncGspOrders" type="button">&#x1F504; &#x540C;&#x6B65;&#x901F;&#x5356;&#x901A;&#x540E;&#x53F0;&#x8BA2;&#x5355;</button><span id="gspSyncStatus" role="status">&#x5C1A;&#x672A;&#x540C;&#x6B65;</span></div>
+      <a class="orders-export" id="exportOrders" href="/api/erp/orders/export">导出财务 CSV</a>
+    </div>
   </section>
+  <section class="orders-import" aria-label="店小秘 JIT CSV 手动导入">
+    <form id="dianxiaomiJitImportForm">
+      <label class="orders-import-label" for="dianxiaomiJitCsv">店小秘全托管 JIT CSV</label>
+      <input id="dianxiaomiJitCsv" type="file" accept=".csv,text/csv" required>
+      <button class="orders-sync" id="importDianxiaomiJit" type="submit">导入 13 列 JIT CSV</button>
+    </form>
+    <p>请从店小秘备货管理导出全托管 JIT 订单，保留原有 13 列及顺序，使用 UTF-8（带 BOM），最多 20 MiB、25,000 行。仅支持待接单、待发货、待收货、部分收货、已完成、已取消、已终止。任一行校验失败，整份文件都不会导入。请勿上传买家或收件人信息。</p>
+    <p>目前仅用模拟数据测试，请先核对导出文件的编码、日期和状态。</p>
+  </section>
+  <div id="orderImportMessage" class="orders-sync-message" role="status" aria-live="polite" hidden></div>
 
   <section class="orders-summary" aria-label="订单财务汇总">
     <article class="summary-card"><span>订单总数</span><strong data-summary="total_orders">0</strong><small>当前筛选范围</small></article>
-    <article class="summary-card summary-card-warm"><span>待发货 JIT 数</span><strong data-summary="pending_jit_orders">0</strong><small>需要关注的备货订单</small></article>
+    <article class="summary-card summary-card-warm"><span>待处理 JIT 数</span><strong data-summary="pending_jit_orders">0</strong><small>待接单及待发货备货单</small></article>
     <article class="summary-card"><span>销售总供货额</span><strong data-summary="total_supply_amount">¥0.00</strong><small>按订单明细合计</small></article>
     <article class="summary-card"><span>出库总成本</span><strong data-summary="total_cost_amount">¥0.00</strong><small>商品中台 SKU 成本</small></article>
     <article class="summary-card summary-card-profit"><span>预估总毛利</span><strong data-summary="estimated_gross_profit">¥0.00</strong><small>毛利率 <b data-summary="average_gross_margin_rate">0.00%</b></small></article>
@@ -21,17 +33,17 @@
   <section class="orders-board" aria-label="订单列表">
     <div class="orders-toolbar">
       <label class="orders-control"><span>店铺</span><select id="storeFilter"><option value="">全部店铺</option></select></label>
-      <label class="orders-control"><span>状态</span><select id="statusFilter"><option value="">全部状态</option><option value="PENDING_SHIP">待发货</option><option value="SHIPPED">已发货</option><option value="IN_TRANSIT">运输中</option><option value="DELIVERED">已送达</option><option value="CANCELED">已取消</option></select></label>
+      <label class="orders-control"><span>状态</span><select id="statusFilter"><option value="">全部状态</option><option value="PENDING_ACCEPTANCE">待接单</option><option value="PENDING_SHIP">待发货</option><option value="SHIPPED">已发货</option><option value="IN_TRANSIT">运输中</option><option value="WAITING_RECEIPT">待收货</option><option value="PARTIALLY_RECEIVED">部分收货</option><option value="DELIVERED">已送达</option><option value="COMPLETED">已完成</option><option value="CANCELED">已取消</option><option value="TERMINATED">已终止</option></select></label>
       <label class="orders-control"><span>类型</span><select id="typeFilter"><option value="">全部类型</option><option value="JIT">JIT</option><option value="备货">备货</option><option value="零售">零售</option></select></label>
       <label class="orders-search"><span aria-hidden="true">⌕</span><input id="orderKeyword" type="search" placeholder="搜索订单号或 SKU" autocomplete="off"></label>
       <div class="orders-total"><strong id="orderTotal">0</strong> 笔订单</div>
     </div>
     <div class="orders-table-scroll">
-      <div class="orders-columns orders-columns-head" aria-hidden="true"><span>订单 / 店铺</span><span>商品信息</span><span>件数</span><span>供货价</span><span>成本价</span><span>单笔毛利</span><span>发货时限</span><span>状态</span></div>
+      <div class="orders-columns orders-columns-head" aria-hidden="true"><span>订单 / 店铺</span><span>商品信息</span><span>件数</span><span>供货价</span><span>成本价</span><span>单笔毛利</span><span>发货 / 到仓时限</span><span>状态</span></div>
       <div id="orderRows" class="orders-rows"><div class="orders-message">正在加载订单…</div></div>
     </div>
     <footer class="orders-pagination"><span id="pageSummary">显示 0 笔订单</span><div><button id="previousPage" type="button" disabled aria-label="上一页">‹</button><span id="pageNumber">1 / 1</span><button id="nextPage" type="button" disabled aria-label="下一页">›</button></div></footer>
   </section>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/orders.js?v=20270102-1" defer></script>{% endblock %}
+{% block scripts %}<script src="/static/orders.js?v=20270102-2" defer></script>{% endblock %}
