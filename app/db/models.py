@@ -1301,3 +1301,78 @@ class PurchasingOrderItem(Base):
 
     purchasing_order: Mapped[PurchasingOrder] = relationship(back_populates="items")
     product: Mapped[CommodityProduct] = relationship(back_populates="purchasing_order_items")
+
+
+class ManagedSalesOrder(Base):
+    """A JIT or managed-supply order imported from the seller's GSP portal."""
+
+    __tablename__ = "managed_sales_orders"
+    __table_args__ = (
+        UniqueConstraint("order_type", "order_number", name="uq_managed_sales_order_type_number"),
+        Index("ix_managed_sales_orders_created", "platform_created_at"),
+        Index("ix_managed_sales_orders_status_deadline", "fulfillment_status", "fulfillment_deadline_at"),
+        CheckConstraint("order_type IN ('jit', 'purchase')", name="ck_managed_sales_orders_type"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_number: Mapped[str] = mapped_column(String(128), nullable=False)
+    order_type: Mapped[str] = mapped_column(String(24), nullable=False, default="jit")
+    platform_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    fulfillment_deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    fulfillment_deadline_text: Mapped[str | None] = mapped_column(String(128))
+    store_name: Mapped[str | None] = mapped_column(String(255))
+    fulfillment_status: Mapped[str | None] = mapped_column(String(128))
+    source_url: Mapped[str] = mapped_column(String(2048), nullable=False)
+    source_payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    last_synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+    items: Mapped[list[ManagedSalesOrderItem]] = relationship(
+        back_populates="order", cascade="all, delete-orphan", order_by="ManagedSalesOrderItem.id"
+    )
+
+
+class ManagedSalesOrderItem(Base):
+    """One imported order line with the matched internal SKU cost snapshot."""
+
+    __tablename__ = "managed_sales_order_items"
+    __table_args__ = (
+        UniqueConstraint("order_id", "item_key", name="uq_managed_sales_order_item_key"),
+        CheckConstraint("quantity > 0", name="ck_managed_sales_order_item_quantity_positive"),
+        Index("ix_managed_sales_order_items_sku", "merchant_sku"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("managed_sales_orders.id", ondelete="CASCADE"), nullable=False)
+    item_key: Mapped[str] = mapped_column(String(192), nullable=False)
+    external_item_id: Mapped[str | None] = mapped_column(String(128))
+    merchant_sku: Mapped[str | None] = mapped_column(String(128))
+    item_title: Mapped[str | None] = mapped_column(String(512))
+    unit_supply_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    fulfillment_status: Mapped[str | None] = mapped_column(String(128))
+    unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    unit_gross_profit: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    gross_profit: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    gross_margin_rate: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
+    source_payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    last_synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    order: Mapped[ManagedSalesOrder] = relationship(back_populates="items")
+
+
+class ManagedOrdersSyncState(Base):
+    """Non-secret health and last-run metadata for the Chrome-backed GSP session."""
+
+    __tablename__ = "managed_orders_sync_state"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_managed_orders_sync_state_singleton"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+    session_status: Mapped[str] = mapped_column(String(24), default="unknown", nullable=False)
+    source_url: Mapped[str | None] = mapped_column(String(2048))
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(String(1000))
+    last_order_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_item_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)

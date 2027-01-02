@@ -1,12 +1,16 @@
 {
   "manifest_version": 3,
   "name": "AliExpress 竞品监控采集助手",
-  "version": "0.6.135",
+  "version": "0.6.136",
   "description": "优先读取 IXSPY 店铺列表卡片的最近 7 日增量，并采集公开商品信息与评论。",
   "permissions": ["activeTab", "scripting", "tabs", "tabGroups", "webNavigation", "alarms", "notifications", "storage"],
   "host_permissions": [
     "https://www.aliexpress.com/*",
     "https://*.aliexpress.com/*",
+    "https://gsp.aliexpress.com/*",
+    "https://*.gsp.aliexpress.com/*",
+    "https://supply.aliexpress.com/*",
+    "https://*.supply.aliexpress.com/*",
     "https://aliexpress-monitor-api.onrender.com/*",
     "http://127.0.0.1:3000/*",
     "http://localhost:3000/*",
@@ -24,6 +28,16 @@
     "service_worker": "background.js"
   },
   "content_scripts": [
+    {
+      "matches": [
+        "https://gsp.aliexpress.com/*",
+        "https://*.gsp.aliexpress.com/*",
+        "https://supply.aliexpress.com/*",
+        "https://*.supply.aliexpress.com/*"
+      ],
+      "js": ["gsp_orders_bridge.js"],
+      "run_at": "document_idle"
+    },
     {
       "matches": [
         "https://aliexpress.com/item/*",

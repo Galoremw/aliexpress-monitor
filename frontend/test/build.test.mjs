@@ -23,3 +23,13 @@ test("selection qualification console exposes rules, seven-day evidence, and han
   assert.match(app, /daily_values/);
   assert.match(app, /handoff_status/);
 });
+
+test("managed orders page exposes GSP sync, session guidance, and cost metrics", async () => {
+  const html = await readFile(new URL("../src/index.html", import.meta.url), "utf8");
+  const app = await readFile(new URL("../src/app.js", import.meta.url), "utf8");
+  assert.match(html, /#\/orders/);
+  assert.match(app, /api\/managed-orders\/sync/);
+  assert.match(app, /api\/managed-orders\/status/);
+  assert.match(app, /同步速卖通后台订单/);
+  assert.match(app, /待匹配成本/);
+});

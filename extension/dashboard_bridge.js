@@ -100,3 +100,26 @@ window.addEventListener("aliexpress-monitor:dianxiaomi-queue-requested", () => {
     api_base_url: dashboardApiBase(),
   }).catch(() => undefined);
 });
+
+window.addEventListener("aliexpress-monitor:managed-orders-sync-requested", (event) => {
+  const requestId = event.detail?.request_id;
+  const apiBaseUrl = dashboardApiBase();
+  chrome.runtime.sendMessage({
+    type: "managed-orders-sync-requested",
+    request_id: requestId,
+    api_base_url: apiBaseUrl,
+  }).then((result) => {
+    window.dispatchEvent(new CustomEvent("aliexpress-monitor:managed-orders-sync-result", {
+      detail: { request_id: requestId, ...(result || {}) },
+    }));
+  }).catch((error) => {
+    window.dispatchEvent(new CustomEvent("aliexpress-monitor:managed-orders-sync-result", {
+      detail: {
+        request_id: requestId,
+        ok: false,
+        code: "extension_unavailable",
+        message: error?.message || "没有收到 Chrome 扩展响应。",
+      },
+    }));
+  });
+});

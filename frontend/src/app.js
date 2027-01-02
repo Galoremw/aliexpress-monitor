@@ -1,6 +1,7 @@
 const config = window.MONITOR_CONFIG || { apiBaseUrl: "", mode: "demo" };
 const app = document.querySelector("#app");
 let dianxiaomiRefreshTimer = null;
+let managedOrdersCountdownTimer = null;
 
 function api(path, options = {}) {
   if (!config.apiBaseUrl) return Promise.reject(new Error("Backend 尚未配置"));
@@ -38,6 +39,7 @@ async function render() {
     if (route === "/commodity-products") return commodityProductsPage();
     if (route === "/inventory") return inventoryPage();
     if (route === "/procurement") return procurementPage();
+    if (route === "/orders") return managedOrdersPage();
     if (route === "/manual" || route === "/pending") return pendingPage();
     const [, type, id] = route.split("/");
     if (type === "stores" && id) return storePage(Number(id));
@@ -192,6 +194,143 @@ async function procurementPage() {
       button.disabled = false;
     }
   }));
+}
+
+async function managedOrdersPage() {
+  const [syncState, orders] = await Promise.all([
+    api("/api/managed-orders/status"),
+    api("/api/managed-orders?limit=500"),
+  ]);
+  const summary = syncState.summary || {};
+  const sessionStates = {
+    valid: ["Chrome 会话可用", " ok"],
+    needs_login: ["待重新登录", " error"],
+    error: ["同步异常", " error"],
+    unknown: ["尚未连接", ""],
+  };
+  const state = sessionStates[syncState.session_status] || sessionStates.unknown;
+  const rows = orders.map((order) => {
+    const typeLabel = order.order_type === "purchase" ? "采购单" : "JIT 发货单";
+    const deadline = order.fulfillment_deadline_at
+      ? "<strong>" + formatDate(order.fulfillment_deadline_at) + "</strong><small class=\"managed-order-countdown\" data-deadline-at=\"" + escapeHtml(order.fulfillment_deadline_at) + "\"></small>"
+      : escapeHtml(order.fulfillment_deadline_text || "—");
+    const lines = (order.items || []).map((item) => {
+      const margin = item.gross_margin_rate == null
+        ? "待匹配 SKU 成本"
+        : formatErpMoney(item.unit_gross_profit) + " / 件 · " + Number(item.gross_margin_rate).toFixed(2) + "%";
+      return "<li><strong>" + escapeHtml(item.merchant_sku || "未提供 SKU") + "</strong>"
+        + (item.item_title ? " · " + escapeHtml(item.item_title) : "")
+        + " · " + item.quantity + " 件 · 供货 " + (item.unit_supply_price == null ? "—" : formatErpMoney(item.unit_supply_price))
+        + " / 件 · 成本 " + (item.unit_cost == null ? "—" : formatErpMoney(item.unit_cost))
+        + " / 件 · 毛利 " + margin + "</li>";
+    }).join("");
+    return "<tr><td><strong>" + escapeHtml(order.order_number) + "</strong><small>" + typeLabel + " · "
+      + escapeHtml(order.store_name || "未识别店铺") + "</small></td><td>"
+      + (order.platform_created_at ? formatDate(order.platform_created_at) : "—") + "</td><td>" + deadline
+      + "</td><td>" + escapeHtml(order.fulfillment_status || "—") + "</td><td><ul class=\"managed-order-lines\">"
+      + (lines || "<li>当前后台列表未提供 SKU 明细</li>")
+      + "</ul></td><td>" + formatDate(order.last_synced_at) + "</td></tr>";
+  }).join("");
+  const lastSync = syncState.last_sync_at ? formatDate(syncState.last_sync_at) : "尚未同步";
+  app.innerHTML = shell("全托管订单", '<section class="page-heading"><div><p class="eyebrow">GSP MANAGED ORDERS</p><h1>全托管订单工作台</h1><p>从已登录 Chrome 的速卖通 GSP / Supply 订单列表同步 JIT 发货单和采购单，并按商家 SKU 关联本地商品成本。</p></div><div class="managed-order-heading-actions"><span class="status-badge' + state[1] + '">' + state[0] + '</span><button id="managed-order-sync" class="button primary">🔄 同步速卖通后台订单</button></div></section>'
+    + '<section class="erp-kpis managed-order-kpis"><article><span>订单数</span><strong>' + (summary.order_count || 0) + '</strong><small>去重后的 JIT / 采购单</small></article><article><span>明细数量</span><strong>' + (summary.quantity || 0) + '</strong><small>' + (summary.item_count || 0) + ' 条 SKU 行</small></article><article><span>已核算毛利</span><strong>' + formatErpMoney(summary.gross_profit || 0) + '</strong><small>按匹配 SKU 的本地成本计算</small></article><article><span>待匹配成本</span><strong>' + (summary.unmatched_cost_count || 0) + '</strong><small>请核对商品中台的 SKU 编码</small></article></section>'
+    + '<section class="section managed-order-session"><div><strong>最后同步：' + lastSync + '</strong><small>登录 Cookie 保存在当前 Chrome 商家会话中；监控台只保存会话状态和同步结果。</small></div>'
+    + (syncState.last_error ? '<p class="warning-text">' + escapeHtml(syncState.last_error) + '</p>' : "")
+    + '<p>同步前请在当前 Chrome 打开并登录 GSP / Supply，再进入全托管 JIT 订单或采购单列表。每次读取当前打开的列表页，切换分页后可重复同步，重复订单会更新而不会重复入库。</p></section>'
+    + '<section class="section"><div class="section-heading"><h2>订单与 SKU 成本</h2><span>' + orders.length + ' 条订单</span></div><div class="table-wrap"><table class="erp-table managed-orders-table"><thead><tr><th>订单 / 店铺</th><th>创建时间</th><th>承诺发货 / 揽收</th><th>履约状态</th><th>SKU、供货价与成本毛利</th><th>最近同步</th></tr></thead><tbody>'
+    + (rows || '<tr><td colspan="6">还没有同步订单。打开 GSP 订单列表后点击页面顶部的同步按钮。</td></tr>')
+    + '</tbody></table></div></section>');
+  document.querySelector("#managed-order-sync").addEventListener("click", (event) => syncManagedOrdersFromGsp(event.currentTarget));
+  updateManagedOrderCountdowns();
+  if (!managedOrdersCountdownTimer) {
+    managedOrdersCountdownTimer = window.setInterval(() => {
+      if (currentRoute() === "/orders") updateManagedOrderCountdowns();
+    }, 1000);
+  }
+}
+
+function updateManagedOrderCountdowns() {
+  document.querySelectorAll(".managed-order-countdown").forEach((node) => {
+    const seconds = Math.floor((Date.parse(node.dataset.deadlineAt) - Date.now()) / 1000);
+    if (!Number.isFinite(seconds)) {
+      node.textContent = "";
+      return;
+    }
+    if (seconds <= 0) {
+      node.textContent = "已超时";
+      node.classList.add("expired");
+      return;
+    }
+    node.classList.remove("expired");
+    const days = Math.floor(seconds / 86400);
+    const hours = Math.floor((seconds % 86400) / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const remaining = days ? days + "天 " + hours + "小时" : hours ? hours + "小时 " + minutes + "分" : minutes + "分";
+    node.textContent = "剩余 " + remaining;
+  });
+}
+
+function requestManagedGspExtraction(timeoutMs = 20000) {
+  const requestId = globalThis.crypto?.randomUUID?.() || "gsp-" + Date.now() + "-" + Math.random().toString(16).slice(2);
+  return new Promise((resolve) => {
+    const onResult = (event) => {
+      if (event.detail?.request_id !== requestId) return;
+      window.removeEventListener("aliexpress-monitor:managed-orders-sync-result", onResult);
+      window.clearTimeout(timer);
+      resolve(event.detail);
+    };
+    const timer = window.setTimeout(() => {
+      window.removeEventListener("aliexpress-monitor:managed-orders-sync-result", onResult);
+      resolve({ ok: false, code: "extension_unavailable", message: "没有收到 Chrome 扩展响应。请更新并启用 AliExpress 监控扩展，然后重试。" });
+    }, timeoutMs);
+    window.addEventListener("aliexpress-monitor:managed-orders-sync-result", onResult);
+    window.dispatchEvent(new CustomEvent("aliexpress-monitor:managed-orders-sync-requested", { detail: { request_id: requestId } }));
+  });
+}
+
+async function syncManagedOrdersFromGsp(button) {
+  const original = button.textContent;
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  button.textContent = "正在读取 GSP 订单…";
+  try {
+    const extracted = await requestManagedGspExtraction();
+    if (!extracted.ok) {
+      await api("/api/managed-orders/session", {
+        method: "POST",
+        body: JSON.stringify({
+          session_status: extracted.code === "needs_login" ? "needs_login" : "error",
+          source_url: extracted.source_url || null,
+          message: extracted.message || "Chrome 扩展未能读取订单列表。",
+        }),
+      }).catch(() => undefined);
+      await managedOrdersPage();
+      window.alert(extracted.message || "同步失败，请检查 Chrome 商家后台登录状态。");
+      return;
+    }
+    button.textContent = "正在写入订单和核算成本…";
+    const result = await api("/api/managed-orders/sync", {
+      method: "POST",
+      body: JSON.stringify({ source_url: extracted.source_url, orders: extracted.orders }),
+    });
+    await managedOrdersPage();
+    window.alert("同步完成：读取 " + result.order_count + " 个订单、" + result.item_count + " 条 SKU 明细；新增 "
+      + result.created_count + " 单，更新 " + result.updated_count + " 单，" + result.unmatched_cost_count + " 条明细未匹配成本。");
+  } catch (error) {
+    await api("/api/managed-orders/session", {
+      method: "POST",
+      body: JSON.stringify({ session_status: "error", message: error.message || "同步失败" }),
+    }).catch(() => undefined);
+    await managedOrdersPage().catch(() => undefined);
+    window.alert(error.message || "同步失败，请刷新页面后重试。");
+  } finally {
+    const currentButton = document.querySelector("#managed-order-sync");
+    if (currentButton) {
+      currentButton.disabled = false;
+      currentButton.removeAttribute("aria-busy");
+      currentButton.textContent = original;
+    }
+  }
 }
 
 async function pendingPage() {

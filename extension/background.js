@@ -3520,7 +3520,73 @@ chrome.notifications.onClicked.addListener(async (notificationId) => {
   if (targetTabId) await chrome.tabs.update(targetTabId, { active: true }).catch(() => undefined);
 });
 
+async function extractManagedGspOrders(apiBaseUrl = null) {
+  if (apiBaseUrl) await chrome.storage.local.set({ activeApiBase: apiBaseUrl });
+  const patterns = [
+    "https://gsp.aliexpress.com/*",
+    "https://*.gsp.aliexpress.com/*",
+    "https://supply.aliexpress.com/*",
+    "https://*.supply.aliexpress.com/*",
+  ];
+  const tabs = (await chrome.tabs.query({ url: patterns }))
+    .filter((tab) => Number.isInteger(tab.id))
+    .sort((left, right) => {
+      const score = (tab) => /order|purchase|jit/i.test(`${tab.url || ""} ${tab.title || ""}`) ? 1 : 0;
+      return score(right) - score(left) || Number(right.active) - Number(left.active);
+    });
+  if (!tabs.length) {
+    const tab = await chrome.tabs.create({ url: "https://gsp.aliexpress.com/", active: true });
+    return {
+      ok: false,
+      code: "needs_login",
+      source_url: tab.url || "https://gsp.aliexpress.com/",
+      message: "已打开速卖通 GSP 商家后台。请在此 Chrome 登录，并打开全托管 JIT 订单或采购单列表后再点同步。",
+    };
+  }
+
+  let lastResult = null;
+  for (const tab of tabs) {
+    if (tab.status && tab.status !== "complete") continue;
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["gsp_orders_bridge.js"] });
+      const result = await chrome.tabs.sendMessage(tab.id, { type: "extract-managed-gsp-orders" });
+      if (result?.ok) return result;
+      lastResult = result || {
+        ok: false,
+        code: "page_not_supported",
+        source_url: tab.url,
+        message: "无法读取当前后台订单页。请重新加载订单列表后重试。",
+      };
+      if (result?.code === "needs_login") return result;
+    } catch {
+      lastResult = {
+        ok: false,
+        code: "page_not_supported",
+        source_url: tab.url,
+        message: "当前 GSP 标签页暂不可读取，请重新加载商家订单列表后重试。",
+      };
+    }
+  }
+  return lastResult || {
+    ok: false,
+    code: "page_not_supported",
+    source_url: tabs[0]?.url || null,
+    message: "请在 GSP 或 Supply 后台打开全托管 JIT 订单或采购单列表，再开始同步。",
+  };
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "managed-orders-sync-requested") {
+    void extractManagedGspOrders(message.api_base_url || null)
+      .then((result) => sendResponse({ request_id: message.request_id, ...result }))
+      .catch((error) => sendResponse({
+        request_id: message.request_id,
+        ok: false,
+        code: "extension_error",
+        message: error?.message || "Chrome 扩展读取 GSP 订单失败。",
+      }));
+    return true;
+  }
   if (message?.type === "store-collection-product-progress") {
     void saveStoreProductProgress(message, sender, sendResponse);
     return true;
