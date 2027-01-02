@@ -149,7 +149,7 @@ def sales_orders_summary(
             func.sum(
                 case(
                     (
-                        (SalesOrder.status == "PENDING_SHIP")
+                        (SalesOrder.status.in_(("PENDING_ACCEPTANCE", "PENDING_SHIP")))
                         & (SalesOrder.order_type == "JIT"),
                         1,
                     ),

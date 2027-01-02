@@ -7,14 +7,20 @@ import io
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_authenticated
+from app.core.config import get_settings
 from app.db.models import SalesOrder
 from app.db.session import get_db
+from app.services.dianxiaomi_jit_csv_import import (
+    MAX_CSV_BYTES,
+    TEMPLATE_ID,
+    import_dianxiaomi_jit_prep_csv,
+)
 from app.services.sales_orders import list_sales_orders, sales_orders_summary
 
 router = APIRouter(
@@ -22,6 +28,80 @@ router = APIRouter(
     tags=["ERP sales orders"],
     dependencies=[Depends(require_authenticated)],
 )
+ORDER_STATUS_PATTERN = (
+    "^(PENDING_ACCEPTANCE|PENDING_SHIP|SHIPPED|IN_TRANSIT|WAITING_RECEIPT|"
+    "PARTIALLY_RECEIVED|DELIVERED|COMPLETED|CANCELED|TERMINATED)$"
+)
+
+
+@router.post("/sync", status_code=503)
+def sync_sales_orders_from_dianxiaomi() -> dict[str, Any]:
+    """Report that direct Open Platform sync is not enabled.
+
+    The manual CSV importer below accepts only the named 13-column contract;
+    this route never calls Dianxiaomi or writes order data.
+    """
+    return {
+        "status": "blocked",
+        "code": "DIANXIAOMI_OPEN_API_SYNC_UNAVAILABLE",
+        "message": (
+            "店小秘开放平台自动同步尚未配置；仅可通过 13 列 JIT 备货单 CSV 手动导入入口导入。"
+            "示例数据为合成值，且文件编码尚未用实际导出验证。此请求未调用来源或写入订单数据。"
+        ),
+        "requirements": [
+            "自动 API 同步需提供店小秘主账号可见的开放平台接口文档，核实订单列表方法、分页、字段和全托管 JIT 覆盖。",
+            "API app 需符合店小秘主账号计划、审核状态、订单列表查询权限及店铺授权要求；凭证应放在服务端 secret storage。",
+        ],
+        "source": "dianxiaomi",
+        "manual_import_template": TEMPLATE_ID,
+        "manual_import_scope": "Exact authenticated-UI header contract; sample values and file encoding remain unverified.",
+        "existing_order_tables": ["sales_orders", "sales_order_items"],
+        "existing_order_view": "/orders",
+        "existing_read_api": "/api/erp/orders/workbench",
+    }
+
+
+async def _read_jit_csv(request: Request) -> bytes:
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            declared_size = int(content_length)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length") from exc
+        if declared_size > MAX_CSV_BYTES:
+            raise HTTPException(status_code=413, detail="CSV exceeds the 20 MiB import limit")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_CSV_BYTES:
+            raise HTTPException(status_code=413, detail="CSV exceeds the 20 MiB import limit")
+        body.extend(chunk)
+    return bytes(body)
+
+
+@router.post(f"/import/{TEMPLATE_ID}")
+def import_dianxiaomi_jit_prep_13col_v1(
+    content: bytes = Depends(_read_jit_csv),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Run CSV validation and the synchronous SQLAlchemy transaction off the event loop."""
+    try:
+        result = import_dianxiaomi_jit_prep_csv(
+            db,
+            content,
+            timezone_name=get_settings().timezone,
+        )
+        db.commit()
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception:
+        db.rollback()
+        raise
+    return {
+        **result,
+        "message": "已导入 13 列 JIT 备货单。",
+    }
+
 
 def _serialize_item(item) -> dict[str, Any]:
     return {
@@ -49,8 +129,12 @@ def _serialize_order(order: SalesOrder) -> dict[str, Any]:
         "order_type": order.order_type,
         "status": order.status,
         "fulfillment_status": order.fulfillment_status,
+        "shipping_order_no": order.shipping_order_no,
+        "receiving_warehouse": order.receiving_warehouse,
+        "shipping_warehouse": order.shipping_warehouse,
         "tracking_number": order.tracking_number,
         "deadline_at": order.deadline_at,
+        "estimated_ship_at": order.estimated_ship_at,
         "shipped_at": order.shipped_at,
         "created_at": order.created_at,
         "updated_at": order.updated_at,
@@ -87,7 +171,7 @@ def _filters(
 @router.get("/workbench")
 def sales_orders_workbench(
     store_name: str | None = Query(default=None, max_length=255),
-    status: str | None = Query(default=None, pattern="^(PENDING_SHIP|SHIPPED|IN_TRANSIT|DELIVERED|CANCELED)$"),
+    status: str | None = Query(default=None, pattern=ORDER_STATUS_PATTERN),
     order_type: str | None = Query(default=None, pattern="^(JIT|备货|零售)$"),
     keyword: str | None = Query(default=None, max_length=256),
     date_from: date | None = None,
@@ -121,7 +205,7 @@ def sales_orders_workbench(
 @router.get("/summary")
 def sales_orders_summary_api(
     store_name: str | None = Query(default=None, max_length=255),
-    status: str | None = Query(default=None, pattern="^(PENDING_SHIP|SHIPPED|IN_TRANSIT|DELIVERED|CANCELED)$"),
+    status: str | None = Query(default=None, pattern=ORDER_STATUS_PATTERN),
     order_type: str | None = Query(default=None, pattern="^(JIT|备货|零售)$"),
     keyword: str | None = Query(default=None, max_length=256),
     date_from: date | None = None,
@@ -137,7 +221,7 @@ def sales_orders_summary_api(
 @router.get("/export")
 def export_sales_orders_csv(
     store_name: str | None = Query(default=None, max_length=255),
-    status: str | None = Query(default=None, pattern="^(PENDING_SHIP|SHIPPED|IN_TRANSIT|DELIVERED|CANCELED)$"),
+    status: str | None = Query(default=None, pattern=ORDER_STATUS_PATTERN),
     order_type: str | None = Query(default=None, pattern="^(JIT|备货|零售)$"),
     keyword: str | None = Query(default=None, max_length=256),
     date_from: date | None = None,

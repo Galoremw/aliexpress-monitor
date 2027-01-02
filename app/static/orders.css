@@ -8,6 +8,16 @@
 .orders-subtitle { margin: 5px 0 0; color: #87938c; font-size: 12px; }
 .orders-export { display: inline-flex; min-height: 36px; align-items: center; padding: 0 13px; border: 1px solid #c9ded1; border-radius: 4px; background: #f5faf7; color: #28794f; font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .orders-export:hover { border-color: #83bd9b; background: #eff8f2; }
+.orders-heading-actions { display: flex; align-items: center; gap: 8px; }
+.orders-sync:disabled { color: #99a29c; cursor: progress; }
+.orders-sync-message { margin: -7px 0 15px; padding: 10px 13px; border: 1px solid #e1e7e3; border-radius: 4px; background: #f8faf9; color: #526057; font-size: 12px; line-height: 1.6; }
+.orders-sync-message p { margin: 0; }
+.orders-sync-message.is-blocked { border-color: #e9dfc9; background: #fffaf1; color: #78643e; }
+.orders-import { display: grid; gap: 6px; margin: -5px 0 15px; padding: 11px 13px; border: 1px solid #e2e8e4; border-radius: 4px; background: #fbfcfb; }
+.orders-import form { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+.orders-import-label { color: #59675e; font-size: 11px; font-weight: 600; }
+.orders-import input[type="file"] { max-width: min(420px, 100%); color: #69766e; font-size: 11px; }
+.orders-import > p { margin: 0; color: #8a7760; font-size: 10px; line-height: 1.5; }
 .orders-summary { display: grid; grid-template-columns: repeat(5, minmax(145px, 1fr)); gap: 10px; margin-bottom: 15px; }
 .summary-card { display: grid; min-height: 94px; align-content: center; gap: 5px; padding: 12px 15px; border: 1px solid #e3e9e5; border-radius: 5px; background: #fff; box-shadow: 0 2px 7px rgb(30 54 40 / 3%); }
 .summary-card > span { color: #7d8982; font-size: 11px; }
@@ -36,8 +46,8 @@
 .order-line { min-height: 77px; padding: 9px 15px; border-top: 1px solid #eff2f0; color: #546159; font-size: 11px; }
 .order-line:hover { background: #fcfefd; }
 .order-meta { display: grid; gap: 5px; min-width: 0; }
-.order-number { overflow: hidden; color: #3c4b42; font: 650 11px ui-monospace, SFMono-Regular, Consolas, monospace; text-overflow: ellipsis; white-space: nowrap; }
-.order-store { overflow: hidden; color: #8c9690; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.order-number { overflow-wrap: anywhere; color: #3c4b42; font: 650 11px ui-monospace, SFMono-Regular, Consolas, monospace; }
+.order-store { overflow-wrap: anywhere; color: #8c9690; font-size: 10px; }
 .order-type { width: fit-content; padding: 2px 5px; border-radius: 3px; background: #eef5f0; color: #57806a; font-size: 9px; }
 .order-product { display: flex; min-width: 0; align-items: center; gap: 9px; }
 .order-image { width: 48px; height: 48px; flex: 0 0 48px; border: 1px solid #edf0ee; border-radius: 3px; background: #f5f7f6; object-fit: cover; }
@@ -55,6 +65,11 @@
 .order-status { width: fit-content; padding: 4px 7px; border-radius: 3px; background: #fff5e6; color: #ae792a; font-size: 10px; white-space: nowrap; }
 .order-status.status-shipped, .order-status.status-delivered { background: #ebf6ee; color: #378257; }
 .order-status.status-in-transit { background: #edf3fb; color: #5b7da4; }
+.order-status.status-pending-acceptance, .order-status.status-waiting-receipt { background: #eef3fb; color: #5c789f; }
+.order-status.status-partially-received { background: #f4effb; color: #8063a0; }
+.order-status.status-completed { background: #ebf6ee; color: #378257; }
+.order-status.status-terminated { background: #f0f1f0; color: #858e89; }
+.order-fulfillment { margin-top: 3px; white-space: normal; overflow-wrap: anywhere; }
 .order-status.status-canceled { background: #f0f1f0; color: #858e89; }
 .orders-message { display: grid; min-height: 145px; place-items: center; padding: 20px; color: #8c9790; font-size: 12px; }
 .orders-message.is-error { color: #b9574b; }
@@ -70,7 +85,8 @@
   .orders-total { margin-left: auto; }
 }
 @media (max-width: 620px) {
-  .orders-heading { align-items: flex-start; }
+  .orders-heading { align-items: flex-start; flex-direction: column; }
+  .orders-heading-actions { flex-wrap: wrap; }
   .orders-export { padding: 0 9px; font-size: 10px; }
   .orders-summary { grid-template-columns: repeat(2, minmax(125px, 1fr)); gap: 7px; }
   .summary-card { min-height: 80px; padding: 9px 10px; }

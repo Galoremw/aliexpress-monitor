@@ -212,7 +212,10 @@ def mapping_demand_rows(
             func.sum(SalesOrderItem.quantity),
         )
         .join(SalesOrder, SalesOrder.id == SalesOrderItem.order_id)
-        .where(SalesOrder.status == "PENDING_SHIP", SalesOrderItem.sku != "")
+        .where(
+            SalesOrder.status.in_(("PENDING_ACCEPTANCE", "PENDING_SHIP")),
+            SalesOrderItem.sku != "",
+        )
         .group_by(SalesOrder.store_name, SalesOrderItem.sku)
     )
     sales_demand = {(store, sku): int(quantity or 0) for store, sku, quantity in demand_rows}
