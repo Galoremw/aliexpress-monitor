@@ -60,6 +60,14 @@ def test_product_can_be_searched_by_native_3d_specs(db_session):
     assert [product.sku for product in matches] == ["3DESP32_0018_N16R8"]
 
 
+def test_exact_sku_lookup_is_case_insensitive_and_preserves_stored_code(db_session):
+    _warehouse_and_product(db_session, sku="TARS-Grey 1Pc")
+
+    matches = search_commodity_products(db_session, sku="tars-grey 1pc")
+
+    assert [product.sku for product in matches] == ["TARS-Grey 1Pc"]
+
+
 def test_print_receipt_order_reservation_and_shipment_keep_balances(db_session):
     warehouse, product = _warehouse_and_product(db_session)
     receipt = receive_stock(

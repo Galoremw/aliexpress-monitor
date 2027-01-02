@@ -10,6 +10,10 @@
     "https://gsp.aliexpress.com/*",
     "https://*.gsp.aliexpress.com/*",
     "https://supply.aliexpress.com/*",
+    "https://csp.aliexpress.com/*",
+    "https://*.csp.aliexpress.com/*",
+    "https://dchain-web.aliexpress.com/*",
+    "https://*.dchain-web.aliexpress.com/*",
     "https://*.supply.aliexpress.com/*",
     "https://aliexpress-monitor-api.onrender.com/*",
     "http://127.0.0.1:3000/*",
@@ -33,9 +37,14 @@
         "https://gsp.aliexpress.com/*",
         "https://*.gsp.aliexpress.com/*",
         "https://supply.aliexpress.com/*",
+        "https://csp.aliexpress.com/*",
+        "https://*.csp.aliexpress.com/*",
+        "https://dchain-web.aliexpress.com/*",
+        "https://*.dchain-web.aliexpress.com/*",
         "https://*.supply.aliexpress.com/*"
       ],
       "js": ["gsp_orders_bridge.js"],
+      "all_frames": true,
       "run_at": "document_idle"
     },
     {

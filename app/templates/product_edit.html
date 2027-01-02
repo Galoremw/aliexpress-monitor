@@ -100,8 +100,51 @@
         <div class="fee-strip"><span>包装费 <strong>¥1.00</strong></span><span>物流费 <strong>¥0.40</strong></span><span>定价倍率 <strong>2.1×</strong></span></div>
       </section>
 
+      <details class="listing-panel compliance-panel" id="compliancePanel">
+        <summary><span class="listing-step">05</span><span><strong>Customs and compliance</strong><small>Collapsed panel · shop and category templates</small></span></summary>
+        <div class="compliance-template-row">
+          <label>Applicable template<select id="complianceTemplate"><option value="">Use matching defaults</option></select></label>
+          <button id="saveComplianceTemplate" class="button small-button" type="button">Save current values as template</button>
+        </div>
+        <div class="listing-field-grid compliance-grid">
+          <label>HS code<input id="hsCode" maxlength="32" autocomplete="off"></label>
+          <label>Country of origin<input id="originCountry" maxlength="128" autocomplete="off"></label>
+          <label>Customs name (English)<input id="customsNameEn" maxlength="255"></label>
+          <label>Customs name (Chinese)<input id="customsNameZh" maxlength="255"></label>
+          <label>Material<input id="complianceMaterial" maxlength="128"></label>
+          <label>EU responsible person option<select id="responsiblePersonOption"><option value="">Custom details</option></select></label>
+        </div>
+        <div class="compliance-person-fields">
+          <h3>EU responsible person details</h3>
+          <div class="listing-field-grid compliance-grid">
+            <label>Name<input id="rpName" maxlength="128"></label>
+            <label>Organization<input id="rpOrganization" maxlength="255"></label>
+            <label>Address<input id="rpAddress" maxlength="512"></label>
+            <label>Postal code<input id="rpPostalCode" maxlength="32"></label>
+            <label>City<input id="rpCity" maxlength="128"></label>
+            <label>Country<input id="rpCountry" maxlength="128"></label>
+            <label>Email<input id="rpEmail" maxlength="254" type="email"></label>
+            <label>Phone<input id="rpPhone" maxlength="64" type="tel"></label>
+          </div>
+          <div class="compliance-option-row">
+            <label>New option label<input id="responsibleOptionLabel" maxlength="128" placeholder="Name this responsibility option"></label>
+            <button id="addResponsibleOption" class="button small-button" type="button">Add option to template</button>
+          </div>
+        </div>
+        <div class="compliance-rule-block">
+          <h3>Package dimensions and weight adjustment</h3>
+          <div class="listing-field-grid compliance-grid">
+            <label>Length (cm)<input id="complianceLengthCm" type="number" min="0" step="0.01"></label>
+            <label>Width (cm)<input id="complianceWidthCm" type="number" min="0" step="0.01"></label>
+            <label>Height (cm)<input id="complianceHeightCm" type="number" min="0" step="0.01"></label>
+            <label>Weight rule<select id="weightAdjustmentMode"><option value="none">No adjustment</option><option value="add_grams">Add grams</option><option value="multiply">Multiply weight</option><option value="minimum_grams">Minimum grams</option></select></label>
+            <label>Rule value<input id="weightAdjustmentValue" type="number" min="0" step="0.01"></label>
+          </div>
+        </div>
+      </details>
+
       <section class="listing-panel" aria-labelledby="descriptionTitle">
-        <div class="listing-section-heading"><div><span class="listing-step">05</span><div><h2 id="descriptionTitle">卖点与商品详情</h2><p>一行一条核心卖点，同时维护电脑端和手机端描述。</p></div></div></div>
+        <div class="listing-section-heading"><div><span class="listing-step">06</span><div><h2 id="descriptionTitle">卖点与商品详情</h2><p>一行一条核心卖点，同时维护电脑端和手机端描述。</p></div></div></div>
         <label class="listing-block-label" for="sellingPoints">核心卖点（每行一条）</label>
         <textarea id="sellingPoints" rows="4" placeholder="轻巧耐用，适合日常使用&#10;简洁设计，方便收纳"></textarea>
         <div class="listing-field-grid description-grid">

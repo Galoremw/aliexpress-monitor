@@ -112,16 +112,6 @@ code { padding: 3px 6px; background: #e7eee8; }
 .erp-table td { vertical-align: top; }
 .erp-table td small { display: block; margin-top: 5px; color: #718077; }
 .erp-table td:first-child strong { color: #17221d; }
-.managed-order-heading-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
-.managed-order-heading-actions .button[aria-busy="true"] { opacity: .72; cursor: progress; }
-.managed-order-session { display: grid; gap: 8px; padding: 16px 18px; border-left: 3px solid #39715a; background: #fff; }
-.managed-order-session strong, .managed-order-session small { display: block; }
-.managed-order-session small, .managed-order-session p { margin: 5px 0 0; color: #647269; line-height: 1.55; }
-.managed-orders-table { min-width: 1160px; }
-.managed-order-lines { display: grid; gap: 6px; min-width: 460px; margin: 0; padding-left: 18px; }
-.managed-order-lines li { line-height: 1.55; }
-.managed-order-countdown.expired { color: #b42318; }
-.status-badge.error { border-color: #e4b9b4; color: #a7332b; background: #fff1ef; }
 .erp-tag { display: inline-block; padding: 4px 7px; border-radius: 4px; background: #e9f1eb; color: #286343; font-size: 11px; font-weight: 800; white-space: nowrap; }
 .erp-tag.material { background: #e7f0ff; color: #28568a; }
 .erp-tag.nas { background: #e6f5eb; color: #286343; }

@@ -77,6 +77,12 @@ def test_erp_product_search_includes_3d_specs_and_nas_marker(client, db_session)
     assert row["nas_archived"] is True
     assert row["nas_directory_unc"].endswith("3DESP32-001")
 
+    case_insensitive_exact = client.get(
+        "/api/erp/products", params={"sku": "3desp32-001"}
+    )
+    assert case_insensitive_exact.status_code == 200
+    assert [item["sku"] for item in case_insensitive_exact.json()] == ["3DESP32-001"]
+
 
 def test_erp_stock_filters_summary_and_transaction_ledger(client, db_session):
     warehouse, _, _, _ = _seed_erp(db_session)
@@ -166,3 +172,95 @@ def test_receive_rejects_missing_and_unpaid_orders(client, db_session):
 
     assert client.post(f"/api/erp/procurement/orders/{draft.id}/receive").status_code == 409
     assert client.post("/api/erp/procurement/orders/9999/receive").status_code == 404
+
+
+def test_inventory_workbench_reads_canonical_stock_with_filters_and_summary(client, db_session):
+    warehouse, product, stock, _ = _seed_erp(db_session)
+
+    response = client.get(
+        "/api/erp/inventory/workbench",
+        params={"warehouse_id": warehouse.id, "zone": "all", "keyword": "3DESP32", "page_size": 100},
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["selected_warehouse_id"] == warehouse.id
+    assert payload["total"] == 1
+    assert payload["summary"] == {
+        "stock_count": 1,
+        "total_quantity": 3,
+        "available_quantity": 3,
+        "total_value": "7.5000",
+    }
+    assert payload["zone_counts"] == {"picking": 1, "defective": 0, "all": 1}
+    assert payload["items"][0]["id"] == stock.id
+    assert payload["items"][0]["product_id"] == product.id
+    assert payload["items"][0]["sku"] == product.sku
+    assert payload["items"][0]["total"] == 3
+    assert payload["items"][0]["sales"] == {"3": 0, "7": 0, "15": 0, "30": 0}
+
+    exact_miss = client.get(
+        "/api/erp/inventory/workbench",
+        params={"warehouse_id": warehouse.id, "zone": "all", "keyword": "3DESP", "match_mode": "exact"},
+    )
+    assert exact_miss.status_code == 200
+    assert exact_miss.json()["total"] == 0
+    exact_case_insensitive = client.get(
+        "/api/erp/inventory/workbench",
+        params={
+            "warehouse_id": warehouse.id,
+            "zone": "all",
+            "search_field": "sku",
+            "keyword": "3desp32-001",
+            "match_mode": "exact",
+        },
+    )
+    assert exact_case_insensitive.status_code == 200
+    assert exact_case_insensitive.json()["total"] == 1
+    assert exact_case_insensitive.json()["items"][0]["sku"] == "3DESP32-001"
+    inventory_floor = client.get(
+        "/api/erp/inventory/workbench",
+        params={"warehouse_id": warehouse.id, "zone": "all", "min_available": 4},
+    )
+    assert inventory_floor.status_code == 200
+    assert inventory_floor.json()["total"] == 0
+
+
+def test_inventory_actions_adjust_stock_set_location_and_search_note(client, db_session):
+    warehouse, product, stock, _ = _seed_erp(db_session)
+
+    adjusted = client.post(
+        f"/api/erp/inventory/stocks/{stock.id}/adjust",
+        json={"new_quantity": 5, "remarks": "盘点差异"},
+    )
+    assert adjusted.status_code == 200, adjusted.text
+    assert adjusted.json()["total_quantity"] == 5
+    assert adjusted.json()["available_quantity"] == 5
+
+    location = client.post(
+        f"/api/erp/inventory/stocks/{stock.id}/location", json={"location": "A-01-03"}
+    )
+    assert location.status_code == 200, location.text
+    assert location.json()["location"] == "A-01-03"
+
+    note = client.post(
+        f"/api/erp/inventory/stocks/{stock.id}/note", json={"remarks": "check shelf label"}
+    )
+    assert note.status_code == 200, note.text
+    matching = client.get(
+        "/api/erp/inventory/workbench",
+        params={"warehouse_id": warehouse.id, "zone": "all", "search_field": "remarks", "keyword": "shelf label"},
+    )
+    assert matching.status_code == 200, matching.text
+    assert [item["id"] for item in matching.json()["items"]] == [stock.id]
+
+
+def test_inventory_page_renders_warehouse_workbench(client, db_session):
+    warehouse, _, _, _ = _seed_erp(db_session)
+
+    response = client.get("/inventory")
+
+    assert response.status_code == 200, response.text
+    assert "仓库清单" in response.text
+    assert f"{warehouse.name} ({warehouse.code})" in response.text
+    assert 'data-api="/api/erp/inventory/workbench"' in response.text

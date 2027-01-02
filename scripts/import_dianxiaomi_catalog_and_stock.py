@@ -2,8 +2,9 @@
 
 The default mode is an offline dry run: it reads only the supplied CSV/XLSX
 files, prints a reconciliation summary, and never opens a database connection
-or writes a file.  Pass ``--commit`` only from the owner-controlled production
-container after reviewing the summary and exception evidence.
+or writes a file. ``--database-dry-run`` adds a read-only, row-level database
+preview. ``--commit`` requires the preview hash, fresh source and backup times,
+and explicit source, warehouse, backup, and rollback confirmations.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import re
 import sys
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -156,6 +158,7 @@ class ImportPlan:
             "warehouse_target": {"id": WAREHOUSE_ID, "code": WAREHOUSE_CODE},
             "mapping": {
                 "catalog_key": "Dianxiaomi SKU -> commodity_products.sku",
+                "sku_comparison": "case-insensitive diagnostics; stored identifiers retain source casing",
                 "catalog_type": "single/bundle file -> commodity_products.product_type",
                 "bundle_components": "checked for conflicts; not persisted because no canonical component relation exists",
                 "blank_chinese_name": "insert uses SKU fallback; updates preserve existing name_zh",
@@ -238,6 +241,12 @@ class ImportPlan:
                 "catalog_products_without_stock": self.counts[
                     "catalog_products_without_stock"
                 ],
+                "case_normalization_conflict_groups": self.counts[
+                    "case_normalization_conflict_groups"
+                ],
+                "case_normalization_stock_rows_excluded": self.counts[
+                    "case_normalization_stock_rows_excluded"
+                ],
             },
         }
 
@@ -250,6 +259,11 @@ def _normalize_cell(value: Any) -> str:
         except InvalidOperation:
             pass
     return text
+
+
+def normalize_sku_code(value: str) -> str:
+    """Return a diagnostic key without changing the source SKU kept in records."""
+    return value.strip().casefold()
 
 
 def _sha256(path: Path) -> str:
@@ -562,24 +576,51 @@ def _build_catalog(
         product, components, quantity, fingerprint = _candidate_from_catalog(
             row, headers, product_type, source
         )
-        grouped[product.sku].append((product, components, quantity, fingerprint))
+        grouped[normalize_sku_code(product.sku)].append((product, components, quantity, fingerprint))
 
     accepted: list[ProductCandidate] = []
     conflicts: list[dict[str, Any]] = []
     conflict_skus: set[str] = set()
     rejected_rows = 0
     if product_type == "SINGLE":
-        duplicates = [sku for sku, entries in grouped.items() if len(entries) > 1]
+        duplicates = []
+        for normalized_sku, entries in grouped.items():
+            if len(entries) <= 1:
+                continue
+            source_skus = sorted({entry[0].sku for entry in entries})
+            if len(source_skus) == 1:
+                duplicates.append(source_skus[0])
+                continue
+            conflict_skus.add(normalized_sku)
+            rejected_rows += len(entries)
+            conflicts.append(
+                {
+                    "type": "sku_normalization_conflict",
+                    "product_type": product_type,
+                    "sku_codes": source_skus,
+                    "reason_codes": ["case_insensitive_catalog_sku_collision"],
+                    "source_file": source,
+                    "rows": [
+                        {"sku": entry[0].sku, "csv_line": entry[0].source_line}
+                        for entry in entries
+                    ],
+                }
+            )
         if duplicates:
             raise ImportDataError(
                 f"{source}: {len(duplicates)} duplicate single SKU groups; refusing import"
             )
-        return [entries[0][0] for entries in grouped.values()], conflict_skus, conflicts, 0, len(grouped)
+        accepted = [entries[0][0] for entries in grouped.values() if len(entries) == 1]
+        return accepted, conflict_skus, conflicts, rejected_rows, len(grouped)
 
-    for sku, entries in grouped.items():
+    for normalized_sku, entries in grouped.items():
+        sku = entries[0][0].sku
+        source_skus = sorted({entry[0].sku for entry in entries})
         canonical_fields = {json.dumps(entry[3], sort_keys=True, ensure_ascii=False) for entry in entries}
         compositions = {(entry[1], entry[2]) for entry in entries}
         reasons: list[str] = []
+        if len(source_skus) > 1:
+            reasons.append("case_insensitive_catalog_sku_collision")
         if len(canonical_fields) > 1:
             reasons.append("conflicting_product_fields")
         if any(not components or quantity is None for _, components, quantity, _ in entries):
@@ -587,12 +628,18 @@ def _build_catalog(
         if len(compositions) > 1:
             reasons.append("conflicting_component_list_or_quantity")
         if reasons:
-            conflict_skus.add(sku)
+            conflict_skus.add(normalized_sku)
             rejected_rows += len(entries)
             conflicts.append(
                 {
-                    "type": "bundle_catalog_conflict",
+                    "type": (
+                        "sku_normalization_conflict"
+                        if len(source_skus) > 1
+                        else "bundle_catalog_conflict"
+                    ),
+                    "product_type": product_type,
                     "sku": sku,
+                    "sku_codes": source_skus,
                     "reason_codes": reasons,
                     "source_file": source,
                     "rows": [
@@ -708,13 +755,13 @@ def build_import_plan(
     bundle_rows, bundle_meta = loaded["bundle_catalog"]
     single_headers = [header for header in single_rows[0] if header != "__source_line__"] if single_rows else []
     bundle_headers = [header for header in bundle_rows[0] if header != "__source_line__"] if bundle_rows else []
-    single_products, _, _, _, _ = _build_catalog(
+    single_products, single_conflict_skus, single_conflicts, rejected_single_rows, _ = _build_catalog(
         single_rows, single_headers, "SINGLE", Path(single_meta["csv"]).name
     )
     bundle_products, conflict_skus, bundle_conflicts, rejected_bundle_rows, bundle_unique = _build_catalog(
         bundle_rows, bundle_headers, "BUNDLE", Path(bundle_meta["csv"]).name
     )
-    if len(single_products) != len(single_rows):
+    if len(single_products) + rejected_single_rows != len(single_rows):
         raise ImportDataError("Single catalog has nonunique SKUs")
     if enforce_production_counts:
         if len(single_products) != EXPECTED_SINGLE_PRODUCTS:
@@ -733,13 +780,15 @@ def build_import_plan(
     single_stock: list[StockCandidate] = []
     single_stock_source: list[StockCandidate] = []
     bundle_stock: list[StockCandidate] = []
-    exceptions = list(bundle_conflicts)
-    single_skus = {product.sku for product in single_products}
-    bundle_skus = {product.sku for product in bundle_products}
-    all_bundle_catalog_skus = {row["SKU"] for row in bundle_rows}
-    all_catalog_skus = single_skus | all_bundle_catalog_skus
-    if single_skus & all_bundle_catalog_skus:
-        raise ImportDataError("Single and bundle catalogs share a stable SKU")
+    single_skus = {normalize_sku_code(product.sku) for product in single_products}
+    bundle_skus = {normalize_sku_code(product.sku) for product in bundle_products}
+    all_bundle_catalog_skus = {normalize_sku_code(row["SKU"]) for row in bundle_rows}
+    all_single_catalog_skus = single_skus | single_conflict_skus
+    all_catalog_skus = all_single_catalog_skus | all_bundle_catalog_skus
+    single_conflicts = [*single_conflicts, *bundle_conflicts]
+    exceptions: list[dict[str, Any]] = []
+    if all_single_catalog_skus & all_bundle_catalog_skus:
+        raise ImportDataError("Single and bundle catalogs share a case-insensitive SKU")
     if enforce_production_counts and bundle_unique != EXPECTED_BUNDLE_UNIQUE_SKUS:
         raise ImportDataError(
             f"Expected {EXPECTED_BUNDLE_UNIQUE_SKUS} distinct bundle SKUs, found {bundle_unique}"
@@ -749,17 +798,55 @@ def build_import_plan(
             f"Expected {EXPECTED_BUNDLE_CONFLICT_GROUPS} conflicting bundle groups, found {len(conflict_skus)}"
         )
 
-    seen_single: set[str] = set()
+    seen_single: dict[str, str] = {}
+    single_products_by_key = {
+        normalize_sku_code(product.sku): product for product in single_products
+    }
     invalid_single_stock_rows = 0
     unbalanced_single_stock_rows = 0
+    stock_normalization_conflicts = 0
     for row in singles:
         stock = _stock_candidate(row, single_stock_headers, "SINGLE", Path(single_stock_meta["csv"]).name)
-        if stock.sku in seen_single:
-            raise ImportDataError(f"{stock.source_file}:{stock.source_line}: duplicate single stock SKU")
-        seen_single.add(stock.sku)
-        if stock.sku not in single_skus:
+        normalized_sku = normalize_sku_code(stock.sku)
+        if normalized_sku in seen_single:
+            previous_sku = seen_single[normalized_sku]
+            conflict_type = "case-insensitive" if previous_sku != stock.sku else "exact"
+            raise ImportDataError(
+                f"{stock.source_file}:{stock.source_line}: duplicate {conflict_type} single stock SKU"
+            )
+        seen_single[normalized_sku] = stock.sku
+        if normalized_sku in single_conflict_skus:
+            single_stock_source.append(stock)
+            stock_normalization_conflicts += 1
+            exceptions.append(
+                {
+                    "type": "sku_normalization_conflict",
+                    "sku": stock.sku,
+                    "reason_codes": ["catalog_sku_case_collision"],
+                    "source_file": stock.source_file,
+                    "csv_line": stock.source_line,
+                }
+            )
+            continue
+        if normalized_sku not in all_single_catalog_skus:
             raise ImportDataError(f"{stock.source_file}:{stock.source_line}: stock SKU is absent from the single catalog")
+        catalog_product = single_products_by_key.get(normalized_sku)
+        if catalog_product is None:
+            continue
         single_stock_source.append(stock)
+        if stock.sku != catalog_product.sku:
+            stock_normalization_conflicts += 1
+            exceptions.append(
+                {
+                    "type": "sku_normalization_conflict",
+                    "sku": stock.sku,
+                    "catalog_sku": catalog_product.sku,
+                    "reason_codes": ["stock_catalog_case_mismatch"],
+                    "source_file": stock.source_file,
+                    "csv_line": stock.source_line,
+                }
+            )
+            continue
         negative_fields = _negative_stock_fields(stock)
         balanced = stock.total_quantity == stock.available_quantity + stock.reserved_quantity
         reasons = []
@@ -796,28 +883,48 @@ def build_import_plan(
             "Single-stock aggregate controls do not match 2095 total / 1975 available / 120 reserved"
         )
 
-    seen_bundle: set[str] = set()
+    seen_bundle: dict[str, str] = {}
     conflicting_bundle_stock_rows = 0
     unbalanced_bundle_stock_rows = 0
     negative_bundle_stock_rows = 0
     bundle_stock_source: list[StockCandidate] = []
+    bundle_products_by_key = {
+        normalize_sku_code(product.sku): product for product in bundle_products
+    }
     for row in bundles:
         stock = _stock_candidate(row, bundle_stock_headers, "BUNDLE", Path(bundle_stock_meta["csv"]).name)
-        if stock.sku in seen_bundle:
-            raise ImportDataError(f"{stock.source_file}:{stock.source_line}: duplicate bundle stock SKU")
-        seen_bundle.add(stock.sku)
-        if stock.sku not in all_catalog_skus:
+        normalized_sku = normalize_sku_code(stock.sku)
+        if normalized_sku in seen_bundle:
+            previous_sku = seen_bundle[normalized_sku]
+            conflict_type = "case-insensitive" if previous_sku != stock.sku else "exact"
+            raise ImportDataError(
+                f"{stock.source_file}:{stock.source_line}: duplicate {conflict_type} bundle stock SKU"
+            )
+        seen_bundle[normalized_sku] = stock.sku
+        if normalized_sku not in all_catalog_skus:
             raise ImportDataError(f"{stock.source_file}:{stock.source_line}: stock SKU is absent from both catalogs")
-        if stock.sku not in bundle_skus and stock.sku not in conflict_skus:
+        if normalized_sku not in bundle_skus and normalized_sku not in conflict_skus:
             raise ImportDataError(f"{stock.source_file}:{stock.source_line}: bundle stock SKU is absent from the bundle catalog")
         bundle_stock_source.append(stock)
-        if stock.sku in conflict_skus:
+        if normalized_sku in conflict_skus:
             conflicting_bundle_stock_rows += 1
             exceptions.append(
                 {
                     "type": "bundle_stock_excluded_for_catalog_conflict",
                     "sku": stock.sku,
                     "reason_codes": ["bundle_catalog_components_or_fields_conflict"],
+                    "source_file": stock.source_file,
+                    "csv_line": stock.source_line,
+                }
+            )
+        elif normalized_sku in bundle_products_by_key and stock.sku != bundle_products_by_key[normalized_sku].sku:
+            stock_normalization_conflicts += 1
+            exceptions.append(
+                {
+                    "type": "sku_normalization_conflict",
+                    "sku": stock.sku,
+                    "catalog_sku": bundle_products_by_key[normalized_sku].sku,
+                    "reason_codes": ["stock_catalog_case_mismatch"],
                     "source_file": stock.source_file,
                     "csv_line": stock.source_line,
                 }
@@ -850,7 +957,7 @@ def build_import_plan(
                 )
             exceptions.append(exception)
             continue
-        if stock.sku in bundle_skus:
+        if normalized_sku in bundle_skus and stock.sku == bundle_products_by_key[normalized_sku].sku:
             bundle_stock.append(stock)
 
     products = [*single_products, *bundle_products]
@@ -861,7 +968,7 @@ def build_import_plan(
         "bundle": _add_totals(bundle_stock_source),
         "combined": _add_totals([*single_stock_source, *bundle_stock_source]),
     }
-    products_with_stock = {stock.sku for stock in stocks}
+    products_with_stock = {normalize_sku_code(stock.sku) for stock in stocks}
     counts = {
         "single_catalog_rows": len(single_rows),
         "single_products_accepted": len(single_products),
@@ -870,6 +977,10 @@ def build_import_plan(
         "bundle_products_accepted": len(bundle_products),
         "conflicting_bundle_sku_groups": len(conflict_skus),
         "conflicting_bundle_catalog_rows": rejected_bundle_rows,
+        "case_normalization_conflict_groups": sum(
+            item["type"] == "sku_normalization_conflict" for item in single_conflicts
+        ),
+        "case_normalization_stock_rows_excluded": stock_normalization_conflicts,
         "single_stock_rows": len(single_stock_source),
         "single_stock_rows_accepted": len(single_stock),
         "invalid_single_stock_rows": invalid_single_stock_rows,
@@ -889,7 +1000,7 @@ def build_import_plan(
     return ImportPlan(
         products=products,
         stocks=stocks,
-        exceptions=exceptions,
+        exceptions=[*single_conflicts, *exceptions],
         sources=source_metadata,
         source_totals=source_totals,
         accepted_totals=accepted_totals,
@@ -930,31 +1041,273 @@ def product_upsert_values(product: ProductCandidate) -> tuple[dict[str, Any], di
     return values, update_values
 
 
-def _commit_plan(plan: ImportPlan) -> dict[str, Any]:
-    """Apply accepted records in one PostgreSQL transaction (explicit mode only)."""
+def database_import_preview(db: Any, plan: ImportPlan) -> dict[str, Any]:
+    """Return the exact additive changes and conflicts without mutating the database."""
     from sqlalchemy import select
-    from sqlalchemy.dialects.postgresql import insert as pg_insert
 
     from app.db.models import CommodityProduct, InventoryStock, Warehouse
+
+    warehouse = db.scalar(select(Warehouse).where(Warehouse.id == WAREHOUSE_ID))
+    if warehouse is None or warehouse.code != WAREHOUSE_CODE:
+        raise ImportDataError(
+            f"Refusing database reconciliation: warehouse id {WAREHOUSE_ID} is not code {WAREHOUSE_CODE}"
+        )
+
+    existing_products = list(db.scalars(select(CommodityProduct)))
+    products_by_key: dict[str, list[CommodityProduct]] = defaultdict(list)
+    for product in existing_products:
+        products_by_key[normalize_sku_code(product.sku)].append(product)
+
+    existing_stock_rows = list(
+        db.execute(
+            select(InventoryStock, CommodityProduct.sku)
+            .join(CommodityProduct, CommodityProduct.id == InventoryStock.product_id)
+            .where(InventoryStock.warehouse_id == WAREHOUSE_ID)
+        )
+    )
+    stocks_by_product_id = {stock.product_id: stock for stock, _ in existing_stock_rows}
+    source_products = {
+        normalize_sku_code(product.sku): product for product in plan.products
+    }
+    source_stocks = {
+        normalize_sku_code(stock.sku): stock for stock in plan.stocks
+    }
+    source_catalog_keys = set(source_products)
+    for exception in plan.exceptions:
+        if exception.get("source_file") and not exception.get("csv_line"):
+            if exception.get("sku"):
+                source_catalog_keys.add(normalize_sku_code(str(exception["sku"])))
+            for source_row in exception.get("rows", []):
+                if source_row.get("sku"):
+                    source_catalog_keys.add(normalize_sku_code(str(source_row["sku"])))
+    source_stock_keys = set(source_stocks)
+    for exception in plan.exceptions:
+        if exception.get("csv_line") and exception.get("sku"):
+            source_stock_keys.add(normalize_sku_code(str(exception["sku"])))
+
+    actions: list[dict[str, Any]] = []
+    conflicts: list[dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
+
+    for normalized_sku, product in source_products.items():
+        matches = products_by_key.get(normalized_sku, [])
+        if len(matches) > 1 or (matches and matches[0].sku != product.sku):
+            stored_codes = [item.sku for item in matches]
+            conflict = {
+                "type": "sku_normalization_conflict",
+                "sku": product.sku,
+                "stored_skus": stored_codes,
+                "source_file": product.source_file,
+                "source_line": product.source_line,
+            }
+            conflicts.append(conflict)
+            rows.append({"record_type": "catalog", **conflict, "status": "code_normalization_conflict"})
+            continue
+        if not matches:
+            action = {
+                "action": "insert_catalog",
+                "sku": product.sku,
+                "product_type": product.product_type,
+                "source_file": product.source_file,
+                "source_line": product.source_line,
+            }
+            actions.append(action)
+            rows.append({"record_type": "catalog", **action, "status": "catalog_missing"})
+            continue
+        existing = matches[0]
+        if existing.product_type != product.product_type:
+            conflict = {
+                "type": "catalog_type_conflict",
+                "sku": product.sku,
+                "source_product_type": product.product_type,
+                "erp_product_type": existing.product_type,
+                "source_file": product.source_file,
+                "source_line": product.source_line,
+            }
+            conflicts.append(conflict)
+            rows.append({"record_type": "catalog", **conflict, "status": "catalog_type_conflict"})
+            continue
+        rows.append(
+            {
+                "record_type": "catalog",
+                "sku": product.sku,
+                "erp_sku": existing.sku,
+                "status": "catalog_present",
+            }
+        )
+
+    for normalized_sku, stock in source_stocks.items():
+        product = source_products.get(normalized_sku)
+        matching_products = products_by_key.get(normalized_sku, [])
+        source_values = {
+            "total": stock.total_quantity,
+            "reserved": stock.reserved_quantity,
+            "available": stock.available_quantity,
+        }
+        if stock.in_transit_quantity is not None:
+            source_values["in_transit"] = stock.in_transit_quantity
+        if stock.safety_stock_min is not None:
+            source_values["safety_stock_min"] = stock.safety_stock_min
+        if product is None:
+            conflict = {
+                "type": "source_stock_without_accepted_catalog",
+                "sku": stock.sku,
+                "source_file": stock.source_file,
+                "source_line": stock.source_line,
+            }
+            conflicts.append(conflict)
+            rows.append({"record_type": "stock", **conflict, "source": source_values, "status": "catalog_conflict"})
+            continue
+        if len(matching_products) > 1 or (matching_products and matching_products[0].sku != product.sku):
+            conflict = {
+                "type": "sku_normalization_conflict",
+                "sku": stock.sku,
+                "stored_skus": [item.sku for item in matching_products],
+                "source_file": stock.source_file,
+                "source_line": stock.source_line,
+            }
+            conflicts.append(conflict)
+            rows.append({"record_type": "stock", **conflict, "source": source_values, "status": "code_normalization_conflict"})
+            continue
+        existing_product = matching_products[0] if matching_products else None
+        if existing_product is not None:
+            existing_stock = stocks_by_product_id.get(existing_product.id)
+        else:
+            existing_stock = None
+
+        if existing_stock is None:
+            status = "missing_stock_source_zero" if stock.total_quantity == 0 else "missing_stock"
+            action = {
+                "action": "insert_stock",
+                "sku": stock.sku,
+                **source_values,
+                "source_file": stock.source_file,
+                "source_line": stock.source_line,
+            }
+            actions.append(action)
+            rows.append({"record_type": "stock", **action, "status": status})
+            continue
+
+        erp_values = {
+            "total": existing_stock.total_quantity,
+            "reserved": existing_stock.reserved_quantity,
+            "available": existing_stock.available_quantity,
+        }
+        if stock.in_transit_quantity is not None:
+            erp_values["in_transit"] = existing_stock.in_transit_quantity
+        if stock.safety_stock_min is not None:
+            erp_values["safety_stock_min"] = existing_stock.safety_stock_min
+        if source_values != erp_values:
+            conflict = {
+                "type": "stock_quantity_conflict",
+                "sku": stock.sku,
+                "source": source_values,
+                "erp": erp_values,
+                "source_file": stock.source_file,
+                "source_line": stock.source_line,
+            }
+            conflicts.append(conflict)
+            rows.append({"record_type": "stock", **conflict, "status": "stock_quantity_conflict"})
+        else:
+            status = "stock_zero" if stock.total_quantity == 0 else "stock_present"
+            rows.append(
+                {
+                    "record_type": "stock",
+                    "sku": stock.sku,
+                    "source": source_values,
+                    "erp": erp_values,
+                    "status": status,
+                }
+            )
+
+    for product in existing_products:
+        normalized_sku = normalize_sku_code(product.sku)
+        if normalized_sku not in source_catalog_keys:
+            rows.append(
+                {
+                    "record_type": "catalog",
+                    "sku": product.sku,
+                    "status": "missing_catalog_in_source",
+                }
+            )
+    for stock, sku in existing_stock_rows:
+        normalized_sku = normalize_sku_code(sku)
+        if normalized_sku not in source_stock_keys:
+            rows.append(
+                {
+                    "record_type": "stock",
+                    "sku": sku,
+                    "erp": {
+                        "total": stock.total_quantity,
+                        "reserved": stock.reserved_quantity,
+                        "available": stock.available_quantity,
+                    },
+                    "status": "missing_stock_in_source",
+                }
+            )
+
+    digest_payload = {
+        "warehouse_id": WAREHOUSE_ID,
+        "warehouse_code": WAREHOUSE_CODE,
+        "source_hashes": {
+            label: {
+                "csv_sha256": metadata["csv_sha256"],
+                "xlsx_sha256": metadata["xlsx_sha256"],
+            }
+            for label, metadata in sorted(plan.sources.items())
+        },
+        "actions": actions,
+        "conflicts": conflicts,
+    }
+    review_hash = hashlib.sha256(
+        json.dumps(digest_payload, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+    ).hexdigest()
+    return {
+        "warehouse": {"id": warehouse.id, "code": warehouse.code},
+        "rows": rows,
+        "actions": actions,
+        "conflicts": conflicts,
+        "review_hash": review_hash,
+        "counts": {
+            "catalog_missing": sum(row.get("status") == "catalog_missing" for row in rows),
+            "catalog_present": sum(row.get("status") == "catalog_present" for row in rows),
+            "stock_missing": sum(row.get("status") in {"missing_stock", "missing_stock_source_zero"} for row in rows),
+            "stock_zero": sum(row.get("status") == "stock_zero" for row in rows),
+            "stock_quantity_conflict": sum(row.get("status") == "stock_quantity_conflict" for row in rows),
+            "code_normalization_conflict": sum(row.get("status") == "code_normalization_conflict" for row in rows),
+        },
+    }
+
+
+def _commit_plan(plan: ImportPlan, *, expected_review_hash: str) -> dict[str, Any]:
+    """Insert only missing, reviewed rows in one atomic PostgreSQL transaction."""
+    from sqlalchemy import select, text
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    from app.db.models import CommodityProduct, InventoryStock
     from app.db.session import get_session_factory
 
     factory = get_session_factory()
     with factory.begin() as db:
-        warehouse = db.scalar(select(Warehouse).where(Warehouse.id == WAREHOUSE_ID))
-        if warehouse is None or warehouse.code != WAREHOUSE_CODE:
+        if db.bind is not None and db.bind.dialect.name == "postgresql":
+            db.execute(text("LOCK TABLE commodity_products IN SHARE ROW EXCLUSIVE MODE"))
+            db.execute(text("LOCK TABLE inventory_stocks IN SHARE ROW EXCLUSIVE MODE"))
+        preview = database_import_preview(db, plan)
+        if preview["conflicts"]:
             raise ImportDataError(
-                f"Refusing commit: warehouse id {WAREHOUSE_ID} is not code {WAREHOUSE_CODE}"
+                f"Refusing commit: database preview has {len(preview['conflicts'])} unresolved conflicts"
             )
+        if preview["review_hash"] != expected_review_hash:
+            raise ImportDataError("Refusing commit: database changes differ from the reviewed preview hash")
 
-        for product in plan.products:
-            values, update_values = product_upsert_values(product)
-            statement = pg_insert(CommodityProduct).values(**values)
-            update_values = {
-                name: getattr(statement.excluded, name) for name in update_values
-            }
-            statement = statement.on_conflict_do_update(
-                index_elements=[CommodityProduct.sku],
-                set_=update_values,
+        products_by_sku = {product.sku: product for product in plan.products}
+        missing_product_skus = [
+            action["sku"] for action in preview["actions"] if action["action"] == "insert_catalog"
+        ]
+        for sku in missing_product_skus:
+            values, _ = product_upsert_values(products_by_sku[sku])
+            statement = pg_insert(CommodityProduct).values(**values).on_conflict_do_nothing(
+                index_elements=[CommodityProduct.sku]
             )
             db.execute(statement)
 
@@ -967,19 +1320,43 @@ def _commit_plan(plan: ImportPlan) -> dict[str, Any]:
             ).all()
         )
         if len(product_ids) != len(plan.products):
-            raise ImportDataError("Refusing commit: not all product SKUs resolved after upsert")
+            raise ImportDataError("Refusing commit: not all exact source SKUs resolved after insert")
 
-        for stock in plan.stocks:
-            values, set_values = stock_upsert_values(
-                stock, product_id=product_ids[stock.sku], warehouse_id=WAREHOUSE_ID
+        stock_by_sku = {stock.sku: stock for stock in plan.stocks}
+        missing_stock_skus = [
+            action["sku"] for action in preview["actions"] if action["action"] == "insert_stock"
+        ]
+        for sku in missing_stock_skus:
+            stock = stock_by_sku[sku]
+            values, _ = stock_upsert_values(
+                stock, product_id=product_ids[sku], warehouse_id=WAREHOUSE_ID
             )
-            statement = pg_insert(InventoryStock).values(**values)
-            statement = statement.on_conflict_do_update(
-                index_elements=[InventoryStock.warehouse_id, InventoryStock.product_id],
-                set_=set_values,
+            statement = pg_insert(InventoryStock).values(**values).on_conflict_do_nothing(
+                index_elements=[InventoryStock.warehouse_id, InventoryStock.product_id]
             )
             db.execute(statement)
-    return {"products_upserted": len(plan.products), "stocks_upserted": len(plan.stocks)}
+
+        db.flush()
+        for sku in missing_stock_skus:
+            stock = stock_by_sku[sku]
+            saved = db.scalar(
+                select(InventoryStock).where(
+                    InventoryStock.warehouse_id == WAREHOUSE_ID,
+                    InventoryStock.product_id == product_ids[sku],
+                )
+            )
+            if saved is None or (
+                saved.total_quantity,
+                saved.reserved_quantity,
+                saved.available_quantity,
+            ) != (stock.total_quantity, stock.reserved_quantity, stock.available_quantity):
+                raise ImportDataError(f"Refusing commit: post-insert verification failed for SKU {sku}")
+    return {
+        "catalog_rows_inserted": len(missing_product_skus),
+        "stock_rows_inserted": len(missing_stock_skus),
+        "updated_existing_rows": 0,
+        "transaction": "committed_atomically",
+    }
 
 
 def stock_upsert_values(
@@ -1012,16 +1389,72 @@ def stock_upsert_values(
     return values, update_values
 
 
+def _parse_aware_timestamp(value: str, label: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ImportDataError(f"{label} must be an ISO-8601 timestamp with a timezone") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ImportDataError(f"{label} must include a timezone")
+    return parsed.astimezone(timezone.utc)
+
+
+def _validate_commit_approval(args: argparse.Namespace) -> None:
+    if args.warehouse_code != WAREHOUSE_CODE:
+        raise ImportDataError(f"Commit requires explicit warehouse code {WAREHOUSE_CODE}")
+    if not args.confirm_authoritative_source:
+        raise ImportDataError("Commit requires --confirm-authoritative-source")
+    if not args.confirm_rollback:
+        raise ImportDataError("Commit requires --confirm-rollback after checking the rollback path")
+    for value, label in (
+        (args.expected_review_hash, "--expected-review-hash"),
+        (args.backup_reference, "--backup-reference"),
+        (args.rollback_reference, "--rollback-reference"),
+    ):
+        if not value:
+            raise ImportDataError(f"Commit requires {label}")
+    if len(args.expected_review_hash) != 64 or any(
+        character not in "0123456789abcdefABCDEF" for character in args.expected_review_hash
+    ):
+        raise ImportDataError("--expected-review-hash must be a SHA-256 hex digest")
+
+    now = datetime.now(timezone.utc)
+    for value, label in (
+        (args.source_as_of, "--source-as-of"),
+        (args.backup_as_of, "--backup-as-of"),
+    ):
+        if not value:
+            raise ImportDataError(f"Commit requires {label}")
+        timestamp = _parse_aware_timestamp(value, label)
+        age = now - timestamp
+        if age < -timedelta(minutes=5) or age > timedelta(hours=24):
+            raise ImportDataError(f"{label} must be current and no more than 24 hours old")
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     for label in ("single-catalog", "bundle-catalog", "single-stock", "bundle-stock"):
         parser.add_argument(f"--{label}-csv", type=Path, required=True)
         parser.add_argument(f"--{label}-xlsx", type=Path)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--database-dry-run",
+        action="store_true",
+        help="read the target database and print exact additive changes and conflicts without writing",
+    )
+    mode.add_argument(
         "--commit",
         action="store_true",
-        help="connect and upsert after full validation; default is an offline no-write dry run",
+        help="atomically insert only missing, reviewed rows after all approval guards pass",
     )
+    parser.add_argument("--expected-review-hash")
+    parser.add_argument("--warehouse-code")
+    parser.add_argument("--source-as-of")
+    parser.add_argument("--confirm-authoritative-source", action="store_true")
+    parser.add_argument("--backup-reference")
+    parser.add_argument("--backup-as-of")
+    parser.add_argument("--rollback-reference")
+    parser.add_argument("--confirm-rollback", action="store_true")
     return parser
 
 
@@ -1038,23 +1471,61 @@ def main(argv: Sequence[str] | None = None) -> int:
             bundle_stock_csv=args.bundle_stock_csv,
             bundle_stock_xlsx=args.bundle_stock_xlsx,
         )
-        summary = plan.summary(commit_requested=args.commit)
         if args.commit:
-            result = _commit_plan(plan)
-            summary.update(
-                {
-                    "database_connection_attempted": True,
-                    "database_writes": True,
-                    "filesystem_writes": False,
-                    "no_write_guarantee": False,
-                    "commit_result": result,
-                }
-            )
+            _validate_commit_approval(args)
+        summary = plan.summary(commit_requested=args.commit)
+        if args.database_dry_run or args.commit:
+            from sqlalchemy import text
+            from app.db.session import get_session_factory
+
+            factory = get_session_factory()
+            if args.database_dry_run:
+                with factory() as db, db.begin():
+                    if db.bind is not None and db.bind.dialect.name == "postgresql":
+                        db.execute(text("SET TRANSACTION READ ONLY"))
+                    preview = database_import_preview(db, plan)
+                summary.update(
+                    {
+                        "database_connection_attempted": True,
+                        "database_writes": False,
+                        "database_import_preview": preview,
+                    }
+                )
+            else:
+                result = _commit_plan(plan, expected_review_hash=args.expected_review_hash)
+                summary.update(
+                    {
+                        "database_connection_attempted": True,
+                        "database_writes": True,
+                        "filesystem_writes": False,
+                        "no_write_guarantee": False,
+                        "commit_result": result,
+                    }
+                )
         print(json.dumps(summary, ensure_ascii=False, indent=2, default=str))
         return 0
     except ImportDataError as exc:
         print(json.dumps({"status": "rejected", "error": str(exc), "database_connection_attempted": False, "database_writes": False, "filesystem_writes": False}, ensure_ascii=False), file=sys.stderr)
         return 2
+    except Exception as exc:
+        from sqlalchemy.exc import SQLAlchemyError
+
+        if isinstance(exc, SQLAlchemyError):
+            print(
+                json.dumps(
+                    {
+                        "status": "rejected",
+                        "error": "Database operation failed; no transaction was committed.",
+                        "database_connection_attempted": True,
+                        "database_writes": False,
+                        "filesystem_writes": False,
+                    },
+                    ensure_ascii=False,
+                ),
+                file=sys.stderr,
+            )
+            return 2
+        raise
 
 
 if __name__ == "__main__":

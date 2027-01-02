@@ -15,10 +15,12 @@ from sqlalchemy import (
     Index,
     Integer,
     Numeric,
+    select,
     String,
     Table,
     Text,
     UniqueConstraint,
+    event,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -177,6 +179,43 @@ class Product(Base):
     )
 
 
+class ListingComplianceTemplate(Base):
+    """Shop or category defaults for customs declarations and shipping metadata."""
+
+    __tablename__ = "listing_compliance_templates"
+    __table_args__ = (
+        UniqueConstraint(
+            "store_name", "category_path", name="uq_listing_compliance_template_scope"
+        ),
+        CheckConstraint(
+            "length(trim(store_name)) > 0 OR length(trim(category_path)) > 0",
+            name="ck_listing_compliance_template_scope_nonempty",
+        ),
+        Index(
+            "ix_listing_compliance_template_scope_active",
+            "store_name",
+            "category_path",
+            "is_active",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), default="", server_default="", nullable=False)
+    store_name: Mapped[str] = mapped_column(String(255), default="", server_default="", nullable=False)
+    category_path: Mapped[str] = mapped_column(String(512), default="", server_default="", nullable=False)
+    defaults_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    responsible_person_options_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
 class ProductListingDraft(Base):
     """Channel-ready product listing draft used by the ERP workbench."""
 
@@ -206,6 +245,10 @@ class ProductListingDraft(Base):
     category_path: Mapped[str] = mapped_column(
         String(512), default="", server_default="", nullable=False
     )
+    compliance_template_id: Mapped[int | None] = mapped_column(
+        ForeignKey("listing_compliance_templates.id", ondelete="SET NULL")
+    )
+    compliance_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     attributes_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     variants_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
     images_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
@@ -1101,6 +1144,9 @@ class CommodityProduct(Base):
     purchasing_order_items: Mapped[list[PurchasingOrderItem]] = relationship(
         back_populates="product"
     )
+    sales_order_items: Mapped[list[SalesOrderItem]] = relationship(
+        back_populates="product"
+    )
 
 
 class InventoryStock(Base):
@@ -1153,6 +1199,9 @@ class InventoryStock(Base):
         Integer, default=0, server_default="0", nullable=False
     )
     safety_stock_max: Mapped[int | None] = mapped_column(Integer)
+    remarks: Mapped[str] = mapped_column(
+        String(512), default="", server_default="", nullable=False
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
@@ -1216,7 +1265,7 @@ class PurchasingOrder(Base):
         UniqueConstraint("po_number", name="uq_purchasing_orders_po_number"),
         CheckConstraint(
             "status IN ('draft', 'ordered_unpaid', 'pending_arrival', "
-            "'partially_received', 'completed', 'cancelled')",
+            "'partially_received', 'completed', 'reconciled', 'cancelled')",
             name="ck_purchasing_orders_status",
         ),
         CheckConstraint("total_amount >= 0", name="ck_purchasing_orders_total_nonnegative"),
@@ -1245,6 +1294,8 @@ class PurchasingOrder(Base):
         Numeric(8, 2), default=Decimal("0"), server_default="0", nullable=False
     )
     external_order_id: Mapped[str | None] = mapped_column(String(64))
+    ordered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     tracking_number: Mapped[str | None] = mapped_column(String(64))
     carrier_name: Mapped[str | None] = mapped_column(String(64))
     operator: Mapped[str | None] = mapped_column(String(64), default="AI_Bot")
@@ -1261,6 +1312,11 @@ class PurchasingOrder(Base):
         back_populates="purchasing_order",
         cascade="all, delete-orphan",
         order_by="PurchasingOrderItem.id",
+    )
+    audit_events: Mapped[list[ProcurementOrderAudit]] = relationship(
+        back_populates="purchasing_order",
+        cascade="all, delete-orphan",
+        order_by="ProcurementOrderAudit.id",
     )
 
 
@@ -1292,7 +1348,14 @@ class PurchasingOrderItem(Base):
         ForeignKey("commodity_products.id", ondelete="RESTRICT"), nullable=False
     )
     supplier_sku_title: Mapped[str | None] = mapped_column(String(255))
-    supplier_product_url: Mapped[str | None] = mapped_column(String(512))
+    supplier_product_url: Mapped[str | None] = mapped_column(String(2048))
+    procurement_mapping_id: Mapped[int | None] = mapped_column(
+        ForeignKey("procurement_sku_mappings.id", ondelete="SET NULL")
+    )
+    source_store_name: Mapped[str | None] = mapped_column(String(255))
+    source_listing_product_id: Mapped[str | None] = mapped_column(String(128))
+    source_platform_sku: Mapped[str | None] = mapped_column(String(128))
+    source_variant_key: Mapped[str | None] = mapped_column(String(255))
     quantity_ordered: Mapped[int] = mapped_column(Integer, nullable=False)
     quantity_received: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0", nullable=False
@@ -1301,65 +1364,218 @@ class PurchasingOrderItem(Base):
 
     purchasing_order: Mapped[PurchasingOrder] = relationship(back_populates="items")
     product: Mapped[CommodityProduct] = relationship(back_populates="purchasing_order_items")
+    procurement_mapping: Mapped[ProcurementSkuMapping | None] = relationship(
+        back_populates="purchasing_order_items"
+    )
 
 
-class ManagedSalesOrder(Base):
-    """A JIT or managed-supply order imported from the seller's GSP portal."""
+class ProcurementSkuMapping(Base):
+    """A supplier offer linked to one AliExpress SKU and canonical ERP product."""
 
-    __tablename__ = "managed_sales_orders"
+    __tablename__ = "procurement_sku_mappings"
     __table_args__ = (
-        UniqueConstraint("order_type", "order_number", name="uq_managed_sales_order_type_number"),
-        Index("ix_managed_sales_orders_created", "platform_created_at"),
-        Index("ix_managed_sales_orders_status_deadline", "fulfillment_status", "fulfillment_deadline_at"),
-        CheckConstraint("order_type IN ('jit', 'purchase')", name="ck_managed_sales_orders_type"),
+        UniqueConstraint(
+            "store_name",
+            "listing_product_id",
+            "platform_sku",
+            "variant_key",
+            "source_offer_url",
+            name="uq_procurement_mapping_source_offer",
+        ),
+        CheckConstraint("unit_price >= 0", name="ck_procurement_mapping_price_nonnegative"),
+        CheckConstraint("moq > 0", name="ck_procurement_mapping_moq_positive"),
+        CheckConstraint(
+            "is_default = false OR is_active = true",
+            name="ck_procurement_mapping_default_active",
+        ),
+        CheckConstraint(
+            "length(trim(store_name)) > 0 AND length(trim(platform_sku)) > 0",
+            name="ck_procurement_mapping_identity_nonempty",
+        ),
+        CheckConstraint(
+            "length(trim(source_offer_url)) > 0",
+            name="ck_procurement_mapping_offer_url_nonempty",
+        ),
+        Index("ix_procurement_mapping_product", "product_id"),
+        Index(
+            "uq_procurement_mapping_default_sku_store",
+            "store_name",
+            "platform_sku",
+            unique=True,
+            sqlite_where=text("is_default = 1"),
+            postgresql_where=text("is_default = true"),
+        ),
+        Index(
+            "ix_procurement_mapping_active_default",
+            "is_active",
+            "is_default",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    order_number: Mapped[str] = mapped_column(String(128), nullable=False)
-    order_type: Mapped[str] = mapped_column(String(24), nullable=False, default="jit")
-    platform_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    fulfillment_deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    fulfillment_deadline_text: Mapped[str | None] = mapped_column(String(128))
-    store_name: Mapped[str | None] = mapped_column(String(255))
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("commodity_products.id", ondelete="RESTRICT"), nullable=False
+    )
+    store_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    listing_product_id: Mapped[str] = mapped_column(
+        String(128), default="", server_default="", nullable=False
+    )
+    platform_sku: Mapped[str] = mapped_column(String(128), nullable=False)
+    variant_key: Mapped[str] = mapped_column(
+        String(255), default="", server_default="", nullable=False
+    )
+    source_offer_id: Mapped[str | None] = mapped_column(String(128))
+    source_offer_url: Mapped[str] = mapped_column(String(2048), nullable=False)
+    source_item_title: Mapped[str] = mapped_column(
+        String(512), default="", server_default="", nullable=False
+    )
+    spec_values: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=False)
+    currency: Mapped[str] = mapped_column(
+        String(8), default="CNY", server_default="CNY", nullable=False
+    )
+    moq: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)
+    supplier_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    wangwang: Mapped[str | None] = mapped_column(String(128))
+    notes: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true"), nullable=False
+    )
+    is_default: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    product: Mapped[CommodityProduct] = relationship()
+    purchasing_order_items: Mapped[list[PurchasingOrderItem]] = relationship(
+        back_populates="procurement_mapping"
+    )
+
+
+class ProcurementOrderAudit(Base):
+    """Idempotency and status history for manually recorded supplier orders."""
+
+    __tablename__ = "procurement_order_audits"
+    __table_args__ = (
+        UniqueConstraint("po_id", "event_key", name="uq_procurement_order_audit_event"),
+        Index("ix_procurement_order_audits_po_created", "po_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    po_id: Mapped[int] = mapped_column(
+        ForeignKey("purchasing_orders.id", ondelete="CASCADE"), nullable=False
+    )
+    event_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    from_status: Mapped[str | None] = mapped_column(String(32))
+    to_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    payload_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    purchasing_order: Mapped[PurchasingOrder] = relationship(back_populates="audit_events")
+
+
+class SalesOrder(Base):
+    """An AliExpress managed order, including JIT and retail orders."""
+
+    __tablename__ = "sales_orders"
+    __table_args__ = (
+        CheckConstraint(
+            "order_type IN ('JIT', '备货', '零售')", name="ck_sales_orders_order_type"
+        ),
+        CheckConstraint(
+            "status IN ('PENDING_SHIP', 'SHIPPED', 'IN_TRANSIT', 'DELIVERED', 'CANCELED')",
+            name="ck_sales_orders_status",
+        ),
+        Index("ix_sales_orders_order_no", "order_no", unique=True),
+        Index("ix_sales_orders_store_status_created", "store_name", "status", "created_at"),
+        Index("ix_sales_orders_order_type", "order_type"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_no: Mapped[str] = mapped_column(String(128), nullable=False)
+    store_name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    order_type: Mapped[str] = mapped_column(
+        String(16), default="JIT", server_default="JIT", nullable=False
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), default="PENDING_SHIP", server_default="PENDING_SHIP", nullable=False
+    )
+    tracking_number: Mapped[str | None] = mapped_column(String(128))
+    deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     fulfillment_status: Mapped[str | None] = mapped_column(String(128))
-    source_url: Mapped[str] = mapped_column(String(2048), nullable=False)
-    source_payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
-    last_synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    shipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
 
-    items: Mapped[list[ManagedSalesOrderItem]] = relationship(
-        back_populates="order", cascade="all, delete-orphan", order_by="ManagedSalesOrderItem.id"
+    items: Mapped[list[SalesOrderItem]] = relationship(
+        back_populates="order",
+        cascade="all, delete-orphan",
+        order_by="SalesOrderItem.id",
     )
 
 
-class ManagedSalesOrderItem(Base):
-    """One imported order line with the matched internal SKU cost snapshot."""
+class SalesOrderItem(Base):
+    """A SKU line with a snapshot of supply and accounting costs."""
 
-    __tablename__ = "managed_sales_order_items"
+    __tablename__ = "sales_order_items"
     __table_args__ = (
-        UniqueConstraint("order_id", "item_key", name="uq_managed_sales_order_item_key"),
-        CheckConstraint("quantity > 0", name="ck_managed_sales_order_item_quantity_positive"),
-        Index("ix_managed_sales_order_items_sku", "merchant_sku"),
+        CheckConstraint("quantity > 0", name="ck_sales_order_items_quantity_positive"),
+        CheckConstraint("supply_price >= 0", name="ck_sales_order_items_supply_nonnegative"),
+        CheckConstraint("cost_price >= 0", name="ck_sales_order_items_cost_nonnegative"),
+        Index("ix_sales_order_items_order_id", "order_id"),
+        Index("ix_sales_order_items_sku", "sku"),
+        Index("ix_sales_order_items_product_id", "product_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    order_id: Mapped[int] = mapped_column(ForeignKey("managed_sales_orders.id", ondelete="CASCADE"), nullable=False)
-    item_key: Mapped[str] = mapped_column(String(192), nullable=False)
-    external_item_id: Mapped[str | None] = mapped_column(String(128))
-    merchant_sku: Mapped[str | None] = mapped_column(String(128))
-    item_title: Mapped[str | None] = mapped_column(String(512))
-    unit_supply_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("sales_orders.id", ondelete="CASCADE"), nullable=False
+    )
+    product_id: Mapped[int | None] = mapped_column(
+        ForeignKey("commodity_products.id", ondelete="SET NULL")
+    )
+    sku: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    product_title: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    image_url: Mapped[str | None] = mapped_column(String(2048))
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
-    fulfillment_status: Mapped[str | None] = mapped_column(String(128))
-    unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
-    unit_gross_profit: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
-    gross_profit: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
-    gross_margin_rate: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
-    source_payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
-    last_synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    supply_price: Mapped[Decimal] = mapped_column(
+        Numeric(10, 4), default=Decimal("0"), server_default="0", nullable=False
+    )
+    supply_price_known: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true"), nullable=False
+    )
+    cost_price: Mapped[Decimal] = mapped_column(
+        Numeric(10, 4), server_default="0", nullable=False
+    )
+    total_supply_amount: Mapped[Decimal] = mapped_column(
+        Numeric(10, 4), default=Decimal("0"), server_default="0", nullable=False
+    )
+    total_cost_amount: Mapped[Decimal] = mapped_column(
+        Numeric(10, 4), default=Decimal("0"), server_default="0", nullable=False
+    )
+    estimated_gross_profit: Mapped[Decimal] = mapped_column(
+        Numeric(10, 4), default=Decimal("0"), server_default="0", nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
 
-    order: Mapped[ManagedSalesOrder] = relationship(back_populates="items")
+    order: Mapped[SalesOrder] = relationship(back_populates="items")
+    product: Mapped[CommodityProduct | None] = relationship(
+        back_populates="sales_order_items"
+    )
 
 
 class ManagedOrdersSyncState(Base):
@@ -1376,3 +1592,27 @@ class ManagedOrdersSyncState(Base):
     last_order_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     last_item_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+def _calculate_sales_order_item_totals(item: SalesOrderItem, connection=None) -> None:
+    quantity = int(item.quantity or 0)
+    supply_price = Decimal(str(item.supply_price or 0))
+    if item.cost_price is None:
+        inherited_cost = item.product.cost_price if item.product is not None else None
+        if inherited_cost is None and item.product_id is not None and connection is not None:
+            inherited_cost = connection.execute(
+                select(CommodityProduct.cost_price).where(
+                    CommodityProduct.id == item.product_id
+                )
+            ).scalar_one_or_none()
+        item.cost_price = inherited_cost if inherited_cost is not None else Decimal("0")
+    cost_price = Decimal(str(item.cost_price or 0))
+    item.total_supply_amount = supply_price * quantity if item.supply_price_known is not False else Decimal("0")
+    item.total_cost_amount = cost_price * quantity
+    item.estimated_gross_profit = (item.total_supply_amount - item.total_cost_amount) if item.supply_price_known is not False else Decimal("0")
+
+
+@event.listens_for(SalesOrderItem, "before_insert")
+@event.listens_for(SalesOrderItem, "before_update")
+def _set_sales_order_item_totals(_mapper, connection, target: SalesOrderItem) -> None:
+    _calculate_sales_order_item_totals(target, connection)

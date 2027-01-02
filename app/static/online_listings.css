@@ -34,7 +34,9 @@
 .listing-result-total { margin-left: auto; color: #909a95; font-size: 12px; white-space: nowrap; }
 .listing-result-total span { color: #405149; font-weight: 650; }
 .listing-table-scroll { overflow-x: auto; }
-.online-table { display: grid; grid-template-columns: 34px minmax(235px, 2.35fr) minmax(138px, 1.25fr) minmax(130px, 1.15fr) minmax(86px, .8fr) minmax(150px, 1.4fr) minmax(102px, .9fr) minmax(60px, .55fr) 52px; align-items: center; column-gap: 12px; min-width: 1190px; }
+.online-table { display: grid; grid-template-columns: 34px minmax(235px, 2.35fr) minmax(138px, 1.25fr) minmax(130px, 1.15fr) minmax(180px, 1.8fr) minmax(102px, .9fr) minmax(60px, .55fr) 52px; align-items: center; column-gap: 12px; min-width: 1100px; }
+.online-listings-page.has-store-filter .online-table { grid-template-columns: 34px minmax(235px, 2.35fr) minmax(130px, 1.15fr) minmax(180px, 1.8fr) minmax(102px, .9fr) minmax(60px, .55fr) 52px; }
+.online-listings-page.has-store-filter .listing-store-cell { display: none; }
 .online-table-head { min-height: 39px; padding: 0 16px; background: #f7f9f8; color: #7e8983; font-size: 11px; }
 .online-table-head .number-heading { text-align: right; }
 .check-cell { display: flex; align-items: center; justify-content: center; }
@@ -58,8 +60,10 @@
 .listing-fulfillment-cell.is-overseas { background: #f3f4fb; color: #6973a2; }
 .listing-variants-cell, .listing-prices-cell, .listing-stock-cell { display: grid; align-content: center; gap: 6px; min-width: 0; }
 .listing-variant-line { overflow: hidden; color: #68746d; font: 10px/1.35 ui-monospace, SFMono-Regular, Consolas, monospace; text-overflow: ellipsis; white-space: nowrap; }
-.listing-price { color: #4b5750; text-align: right; }
-.listing-stock { color: #4b5750; text-align: right; }
+.listing-variants-cell .listing-variant-line { color: #2b3a32; font-size: 13.5px; font-weight: 600; line-height: 22px; }
+.listing-price { color: #283830; text-align: right; }
+.listing-stock { color: #283830; text-align: right; }
+.listing-price, .listing-stock { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 22px; }
 .listing-action-cell { display: flex; justify-content: center; }
 .listing-more-button { padding: 4px 7px; border: 1px solid #dfe6e2; border-radius: 3px; background: #fff; color: #638171; font: inherit; font-size: 10px; cursor: pointer; }
 .listing-more-button:hover { border-color: #9bcbb0; color: #25845a; }
@@ -82,4 +86,15 @@
   .listing-search { width: 100%; }
   .listing-result-total { margin-left: auto; }
   .online-heading-meta { display: none; }
+}
+
+.online-listing-summary { display: grid; grid-template-columns: repeat(3, minmax(150px, 1fr)); gap: 10px; margin: 0 0 13px; }
+.online-listing-summary > div { display: flex; min-height: 67px; align-items: baseline; gap: 7px; padding: 12px 15px; border: 1px solid #e3e8e5; border-radius: 6px; background: #fff; }
+.online-listing-summary span { margin-right: auto; color: #77827c; font-size: 11px; }
+.online-listing-summary strong { color: #25392e; font: 700 18px ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.online-listing-summary small { color: #87918c; font-size: 10px; }
+.online-listing-summary + .online-board .listing-toolbar { flex-wrap: wrap; }
+@media (max-width: 850px) {
+  .online-listing-summary { grid-template-columns: 1fr; gap: 6px; margin-bottom: 8px; }
+  .online-listing-summary > div { min-height: 48px; padding: 9px 12px; }
 }

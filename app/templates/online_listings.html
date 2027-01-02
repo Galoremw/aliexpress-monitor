@@ -1,12 +1,18 @@
 {% extends "base.html" %}
 {% block title %}速卖通全托管在线产品{% endblock %}
-{% block styles %}<link rel="stylesheet" href="/static/online_listings.css?v=20261230-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/online_listings.css?v=20261230-3">{% endblock %}
 {% block content %}
 <div id="onlineListings" class="online-listings-page">
   <div class="online-breadcrumb"><a href="/">工作台</a><span>/</span><span>速卖通全托管</span><span>/</span><strong>在线产品</strong></div>
   <section class="online-page-heading">
     <div><p class="online-eyebrow">ALIEXPRESS MANAGED</p><h1>在线产品</h1><p class="online-subtitle">查看全托管商品状态、SKU供货价与库存</p></div>
     <div class="online-heading-meta"><span class="online-live-dot"></span>全托管商品大盘</div>
+  </section>
+
+  <section class="online-listing-summary" aria-label="在售商品汇总">
+    <div><span>在售商品</span><strong data-listing-summary="selling_listings">0</strong><small>款商品</small></div>
+    <div><span>SKU 变种</span><strong data-listing-summary="variant_count">0</strong><small>个变种</small></div>
+    <div><span>变种库存</span><strong data-listing-summary="stock_total">0</strong><small>件</small></div>
   </section>
 
   <section class="online-board" aria-label="在线商品筛选和列表">
@@ -29,14 +35,15 @@
 
     <div class="listing-toolbar">
       <label class="listing-search"><span class="search-icon" aria-hidden="true"></span><input id="listingSearch" type="search" placeholder="输入标题、SKU编码或产品ID搜索" autocomplete="off"><kbd>⌕</kbd></label>
-      <label class="fulfillment-filter"><span>备货类型</span><select id="fulfillmentFilter"><option value="">全部</option><option value="国内履约">国内履约</option><option value="海外备货">海外备货</option></select></label>
+      <label class="fulfillment-filter"><span>类目</span><select id="categoryFilter"><option value="">全部类目</option></select></label>
+      <label class="fulfillment-filter"><span>履约方式</span><select id="fulfillmentFilter"><option value="">全部</option><option value="FULL_MANAGED">全托管</option></select></label>
       <div class="listing-result-total"><span id="resultTotal">0</span> 件商品</div>
     </div>
 
     <div class="listing-table-scroll">
       <div class="online-table online-table-head" aria-hidden="true">
         <div class="check-cell"><input id="selectAllListings" type="checkbox" aria-label="选择当前页全部商品"></div>
-        <div>商品信息</div><div>所属店铺</div><div>产品分类</div><div>备货类型</div><div>SKU编码</div><div class="number-heading">供货价 (CNY)</div><div class="number-heading">库存</div><div>操作</div>
+        <div>商品信息</div><div class="listing-store-cell">所属店铺</div><div>产品分类</div><div>SKU编码</div><div class="number-heading">供货价 (CNY)</div><div class="number-heading">库存</div><div>操作</div>
       </div>
       <div id="listingRows" class="online-listing-rows"><div class="listing-loading"><span class="listing-spinner"></span>正在加载在线商品…</div></div>
     </div>
@@ -44,4 +51,4 @@
   </section>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/online_listings.js?v=20261230-1" defer></script>{% endblock %}
+{% block scripts %}<script src="/static/online_listings.js?v=20261230-3" defer></script>{% endblock %}
