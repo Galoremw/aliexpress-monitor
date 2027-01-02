@@ -670,7 +670,14 @@ def _listing_draft_outbound_payload(draft: ProductListingDraft) -> dict[str, Any
         "store_name": draft.store_name,
         "title": draft.title,
         "category_path": draft.category_path,
-        "variants": draft.variants_json,
+        "variants": [
+            {
+                key: value
+                for key, value in variant.items()
+                if key not in {_SKU_GENERATION_VALUE_KEY, _SKU_GENERATION_SOURCE_KEY}
+            }
+            for variant in (draft.variants_json or [])
+        ],
         "images": draft.images_json,
         "packaging": draft.packaging_json,
         "compliance": draft.compliance_json or {},

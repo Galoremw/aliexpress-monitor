@@ -273,6 +273,8 @@ def test_sku_generation_preserves_manual_values_and_provenance(client) -> None:
     assert generated.status_code == 200
     assert generated.json()["variants"][0]["sku_code"] == "SHOP-MODEL-01-RED-LARGE"
     assert generated.json()["variants"][0]["sku_code_generated"] is True
+    assert "_sku_generated_value" not in str(generated.json()["outbound_payload"])
+    assert "_sku_generated_source" not in str(generated.json()["outbound_payload"])
     assert generated.json()["variants"][1]["sku_code"] == "CUSTOM-1"
     assert generated.json()["variants"][1]["sku_code_generated"] is False
 
